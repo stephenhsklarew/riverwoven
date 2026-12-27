@@ -164,7 +164,8 @@ back" but could not say why the dams hurt the river or what else needs fixing.
 
 The river view is the largest thing on the screen.
 
-- **FR-4** — The river view shows a cross-section of the selected reach: water
+- **FR-4** — The river view shows the selected reach as a block of valley in
+  three dimensions, cut through at each end so the cross-section can be read: water
   surface and depth, bed, banks and floodplain, vegetation, and the animals
   present. It is animated continuously, whether or not the clock is running:
   fish swim, birds fly and hunt, insects hover, water and plants move, and
@@ -173,6 +174,11 @@ The river view is the largest thing on the screen.
   and sediment, a reservoir versus a flowing channel, bare versus vegetated
   banks, which species appear and in what numbers. Changes play out in front of the
   player: a reservoir drains, trees grow in, fish arrive or die.
+- **FR-5a** — The player can spin the river view by dragging it, and jump to
+  set views from the side, at an angle and from directly above.
+- **FR-5b** — When a dam is removed the view goes to that reach and the
+  demolition is shown: charges, blast, flying concrete, smoke, and the
+  reservoir pouring out.
 - **FR-6** — Gauges beside the river view show at least water temperature,
   dissolved oxygen, nutrients/algae, turbidity and flow, each with a
   good/poor indication.
@@ -222,8 +228,8 @@ The river view is the largest thing on the screen.
   recolonisation or hatchery support, with different speed and effect on the
   native community score); control non-native species in a node.
 - **FR-21** — Actions are tools: the player picks a tool, the reaches where it
-  can be used light up, and clicking a reach on the map or the river view
-  applies it. Actions take effect over time and remain visible on the map and
+  can be used light up, the player picks one, and a clearly labelled Apply
+  button uses the tool on it. Actions take effect over time and remain visible on the map and
   in the river view.
 
 ### Subsystem: Feedback and learning
@@ -366,7 +372,7 @@ the owner says otherwise.
 |-------|----------|
 | Network | The 16 nodes proposed in FR-1 |
 | Species | Chinook, coho, steelhead, Pacific lamprey, C'waam and Koptu (as one), redband trout; native plants, aquatic insects and wildlife as indexes; non-native species as one pressure |
-| Screen (revised after owner feedback: "feel more like SimCity and SimAnt; water view much larger and animated") | Running clock with pause and three speeds; large animated river view on a canvas (`js/scene.js`); toolbar of tools applied by clicking a reach; pop-up news. Replaces step buttons, the small static cutaway and action cards. The rules did not change |
+| Screen (revised after owner feedback: "feel more like SimCity and SimAnt; water view much larger and animated") | Running clock with pause and three speeds; large animated 3D river view that can be spun and seen from above (`js/scene3d.js`, with the flat view `js/scene.js` as a fallback); dam demolitions; toolbar of tools with an Apply button; pop-up news. Replaces step buttons, the small static cutaway and action cards. The rules did not change |
 | Clock | Starts in summer 2000, so the bloom is the first thing seen; 160 seasonal steps to summer 2040 |
 | Targets | One per pillar, not one number: natural form 78, water quality 88, native community 60 |
 | Budget | $160M to start, $55M each winter, unspent money carries over |

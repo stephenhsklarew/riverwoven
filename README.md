@@ -21,7 +21,8 @@ nothing else.
 
 - `js/engine.js`: the rules. River-independent, no screen code.
 - `js/klamath.js`: the Klamath as data: reaches, dams, starting values.
-- `js/scene.js`: the animated river view (canvas).
+- `js/scene3d.js`: the 3D river view (three.js, vendored in `js/vendor/`).
+  `js/scene.js` is the flat fallback where WebGL is missing.
 - `js/ui.js`, `style.css`, `index.html`: the rest of the screen: map, tools,
   clock, panels.
 - `tests/`: acceptance tests.
