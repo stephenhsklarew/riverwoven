@@ -1,0 +1,10 @@
+{
+  "name": "simRiver",
+  "short_name": "simRiver",
+  "description": "Restore a river. Starting with the Klamath in 2000.",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#f3efe6",
+  "theme_color": "#1c4f4a",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

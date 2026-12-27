@@ -1,9 +1,31 @@
 # simRiver
 
-A river restoration sim, starting with the Klamath in 2000 with its dams in place.
-Nothing is built yet; this repository holds the requirements, written in the
-[HELIX](https://github.com/DocumentDrivenDX/helix) layout.
+A river restoration sim. It is the summer of 2000 on the Klamath: four dams
+block the river and the lake turns green every year. You have 40 years and a
+budget to bring back its natural form, its water quality and its native
+community.
 
-- `docs/helix/00-discover/product-vision.md`: why and for whom
-- `docs/helix/01-frame/prd.md`: v1 requirements, decisions, open questions
-- `docs/helix/parking-lot.md`: what is deliberately not in v1
+## Play
+
+Open `index.html` from any static web server (for example GitHub Pages, or
+`python3 -m http.server` in this folder). There is nothing to build.
+
+`npm run bundle` writes `dist/simriver.html`, the whole game in one file.
+
+## Test
+
+`npm test` runs the simulation's acceptance tests. Needs Node 20 or later and
+nothing else.
+
+## Layout
+
+- `js/engine.js`: the rules. River-independent, no screen code.
+- `js/klamath.js`: the Klamath as data: reaches, dams, starting values.
+- `js/ui.js`, `style.css`, `index.html`: the screen.
+- `tests/`: acceptance tests.
+- `docs/helix/`: requirements and design, in the
+  [HELIX](https://github.com/DocumentDrivenDX/helix) layout. Start with
+  `01-frame/prd.md`; the model's rules are in
+  `01-frame/features/FEAT-001-river-model.md`.
+
+All numbers in the model are illustrative.

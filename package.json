@@ -1,0 +1,10 @@
+{
+  "name": "simriver",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A river restoration sim, starting with the Klamath",
+  "scripts": {
+    "test": "node --test",
+    "bundle": "node tools/bundle.js"
+  }
+}
