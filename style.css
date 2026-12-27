@@ -284,3 +284,28 @@ button.crew:hover:not(:disabled) { background: #e3f0ec; } .crew span { color: va
   .fieldtop { display: block; } .fieldtop b, .fieldtop span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fieldtop b { font-size: 13.5px; } #fieldSkip { top: 7px; }
 }
+
+/* game-over splash */
+#splash { position: fixed; inset: 0; z-index: 15; overflow: auto; background: linear-gradient(#0f2f35, #17504f 55%, #1d6460); color: #f4f1e8; }
+#splash[hidden] { display: none; }
+#splashBody { position: relative; max-width: 720px; margin: 0 auto; padding: 44px 20px 60px; text-align: center; }
+#splash .waves { position: fixed; left: 0; bottom: 0; width: 125%; height: 34vh; animation: drift 14s ease-in-out infinite alternate; } #splash .waves path { fill: rgba(120,200,205,.1); }
+@keyframes drift { to { transform: translateX(-18%); } }
+#splash .leap { position: fixed; width: 110px; left: 0; bottom: 20vh; opacity: .55; animation: leap 7s linear infinite; }
+@keyframes leap { 0% { transform: translate(8vw, 26vh) rotate(-50deg); } 14% { transform: translate(20vw, -4vh) rotate(-18deg); } 20% { transform: translate(26vw, -7vh) rotate(8deg); } 36% { transform: translate(40vw, 26vh) rotate(55deg); } 100% { transform: translate(40vw, 40vh) rotate(55deg); } }
+@media (prefers-reduced-motion: reduce) { #splash .leap { display: none; } #splash .waves { animation: none; } }
+#splash .over { margin: 0; letter-spacing: .14em; text-transform: uppercase; font-size: 13px; color: #a9cfc8; }
+#splash h2 { font-size: clamp(34px, 7vw, 56px); margin: 4px 0; line-height: 1.08; } #splash .lead { font-size: 18px; margin: 4px 0 18px; }
+.versus { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .vs { background: rgba(0,0,0,.24); border-radius: 14px; padding: 14px 10px; display: grid; align-content: center; min-height: 148px; } .vs.best { box-shadow: inset 0 0 0 2px rgba(216,178,74,.65); }
+.vs span { font-weight: 600; } .vs b { font: 700 62px/1.05 Georgia, serif; } .vs small { color: #bcd6d0; font-size: 13px; } .vs .wait { animation: blink 1s infinite alternate; } @keyframes blink { to { opacity: .3; } }
+.prog { display: block; height: 5px; border-radius: 3px; background: rgba(255,255,255,.16); margin: 8px 16px 0; overflow: hidden; } .prog i { display: block; height: 100%; width: 0; background: var(--sand); }
+.verdict { font-size: 18px; margin: 16px 0 4px; } #splashRows { text-align: left; margin-top: 16px; }
+.srow { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin-bottom: 13px; align-items: baseline; } .srow .k { font-weight: 600; color: #f4f1e8; font-size: 15px; letter-spacing: 0; text-transform: none; } .srow .nums b { font-size: 20px; } .srow .nums span { color: #ecd48f; } .srow small { color: #f0a08c; } .srow small.met { color: #7fdcb9; }
+.sbar { grid-column: 1 / -1; position: relative; height: 14px; border-radius: 7px; background: rgba(0,0,0,.32); } .sbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 7px; } .sbar .b { background: rgba(216,178,74,.42); } .sbar .m { transition: width 1s; } .sbar em { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; background: #fff; border-radius: 2px; } .sbar .s { background: #0c2529; top: 1px; bottom: 1px; }
+.key { font-size: 12.5px; color: #bcd6d0; margin: 0; } .key i { display: inline-block; width: 3px; height: 12px; vertical-align: -2px; background: #fff; margin: 0 4px 0 8px; } .key .ks { background: #0c2529; } .key .kb { width: 14px; background: rgba(216,178,74,.6); border-radius: 3px; }
+#splash .btns { justify-content: center; margin: 22px 0; } #splash .big { background: var(--sand); color: #2a2410; font-size: 18px; padding: 14px 26px; } #splash .alt { background: rgba(255,255,255,.14); color: #fff; }
+#splashPlan { text-align: left; background: rgba(0,0,0,.22); border-radius: 14px; padding: 4px 18px; } #splashPlan:empty { display: none; } #splashPlan h3 { margin: 14px 0 6px; font-size: 18px; } #splashPlan table { width: 100%; border-collapse: collapse; font-size: 14.5px; } #splashPlan th { text-align: left; color: #a9cfc8; font-weight: 600; } #splashPlan td, #splashPlan th { padding: 5px 6px 5px 0; border-bottom: 1px solid rgba(255,255,255,.12); vertical-align: top; } #splashPlan small, #splashPlan .none { color: #bcd6d0; } #splashPlan ol { margin: 0; padding: 0; list-style: none; } #splashPlan li { padding: 3px 0; } #splashPlan li b { color: #ecd48f; margin-right: 6px; }
+#splash .fine { font-size: 13px; color: #bcd6d0; }
+.chart { width: 100%; display: block; } .chart .grid path { stroke: rgba(255,255,255,.13); fill: none; } .chart text { fill: #bcd6d0; font: 12px system-ui, sans-serif; } .chart path.b, .chart path.y { fill: none; stroke-width: 3.5; stroke-linejoin: round; stroke: #e6bd52; } .chart path.y { stroke: #7fdcb9; } .chart rect { fill: #e6bd52; stroke: #0f2f35; stroke-width: 1.5; } .chart rect.y { fill: #7fdcb9; }
+.key.left i { width: 16px; height: 4px; vertical-align: 3px; } .key .ly { background: #7fdcb9; } .key .lb { background: #e6bd52; } #splash .key .sq { width: 9px; height: 9px; vertical-align: 0; background: #f4f1e8; }
+#splashPlan .plan > li { display: grid; grid-template-columns: 78px 1fr; gap: 8px; border-bottom: 1px solid rgba(255,255,255,.12); padding: 7px 0; } #splashPlan .plan b { margin: 0; font-size: 16px; } #splashPlan .plan b small { display: block; font-weight: 400; font-size: 12px; } #splashPlan .plan p { margin: 0 0 3px; font-size: 14px; line-height: 1.4; } #splashPlan .plan .dm { font-weight: 700; color: #ecd48f; } #splashPlan .dm small { font-weight: 400; } #splashPlan summary { cursor: pointer; padding: 10px 0; font-weight: 600; color: #ecd48f; }

@@ -481,7 +481,7 @@
     function frame(now) {
       if (!running) return;
       var dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
-      if (v && cw) { update(dt); renderer.render(scene, cam); }
+      if (v && cw && !document.body.classList.contains('covered')) { update(dt); renderer.render(scene, cam); }
       requestAnimationFrame(frame);
     }
     window.addEventListener('resize', resize); resize(); requestAnimationFrame(frame);

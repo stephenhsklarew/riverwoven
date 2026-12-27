@@ -2,7 +2,7 @@
    view in scene.js; this file wires them to the page. */
 (function () {
   'use strict';
-  var E = window.SimRiver, M = window.SimRiverMonitor, R = window.SimRiverKlamath, P = E.prepare(R);
+  var E = window.SimRiver, M = window.SimRiverMonitor, B = window.SimRiverBest, R = window.SimRiverKlamath, P = E.prepare(R);
   var SAVE_KEY = 'simriver.' + R.id + '.v1';
   var G = { st: null, sel: 'irongate', news: [], report: null, view: 'now', tool: 'inspect', mode: 'restore', method: null, speed: 0, acc: 0, yearSnap: null, startOnClose: false };
   var $ = function (id) { return document.getElementById(id); };
@@ -513,7 +513,85 @@
   function showNewConfirm() {
     modal('<h2>Start a new game?</h2><p>Your current river will be lost.</p><div class="btns"><button data-open="newyes">Start over</button><button class="alt" data-close>Keep playing</button></div>');
   }
+  /* ---------- the game-over splash ---------- */
+  var PLANS = 500, MAX_MS = 25000, searching = 0;
+  var WORK = [['remove_dam', 'Dams removed'], ['env_flow', 'Water returned'], ['plant', 'Banks planted'], ['floodplain', 'Floodplain reopened'], ['marsh', 'Marsh restored'], ['runoff', 'Farm runoff cut'], ['invasive', 'Non-natives controlled'], ['hatchery', 'Hatchery releases']];
+  function closeSplash() { $('splash').hidden = true; document.body.classList.remove('covered'); }
+  function showSplash() {
+    var st = G.st, me = B.describe(st, R), c = E.contributions(st, R), kinds = { wet: 0, normal: 0, dry: 0, drought: 0 }, y, h = '';
+    for (y = R.startYear + 1; y <= R.startYear + R.years; y++) kinds[E.yearType(R, st.seed, y)]++;
+    var up = me.basin.overall - st.start.basin.overall, met = PILLARS.filter(function (p) { return me.basin[p[0]] >= R.targets[p[0]]; }).length;
+    var title = st.won ? 'The Klamath is restored' : met === 2 ? 'So close' : up > 8 ? 'A healthier river' : up > 0 ? 'A start, not a recovery' : 'The river is still waiting';
+    h += '<p class="over">Game over, ' + E.when(R, st.t).year + '</p><h2>' + title + '</h2><p class="lead">' + (st.won ? 'You met all three targets in <b>' + st.wonAt + '</b>, ' + (st.wonAt - R.startYear) + ' years in.' : met ? 'You met ' + met + ' of the 3 targets.' : 'None of the 3 targets was met.') + '</p>';
+    h += '<div class="versus"><div class="vs you"><span>Your river</span><b style="color:' + bright(me.basin.overall) + '">' + Math.round(me.basin.overall) + '</b><small>overall health in ' + (R.startYear + R.years) + '</small></div><div class="vs best" id="bestBox"></div></div>';
+    h += '<div id="verdict"></div><div id="splashRows"></div>';
+    h += '<div class="btns"><button class="big" data-open="newyes">Start a new game</button><button class="alt" data-splashclose>Look at the river</button></div>';
+    h += '<div id="splashPlan"></div>';
+    h += '<p class="fine">Your game had ' + kinds.wet + ' wet, ' + kinds.normal + ' average, ' + kinds.dry + ' dry and ' + kinds.drought + ' drought years. Left alone, the river would have ended at ' + Math.round(c.nothing) + '. These are the true scores, from a survey of every reach.</p>';
+    $('splashBody').innerHTML = h; $('modal').hidden = true; $('splash').hidden = false; document.body.classList.add('covered'); $('splash').scrollTop = 0; $('splashBody').querySelector('.big').focus({ preventScroll: true });
+    splashRows(me, null);
+    if (st.best) return splashBest(me, st.best, c.nothing);
+    $('bestBox').innerHTML = '<span>Best plan found</span><b class="wait">…</b><small id="tries">Generating the optimal plan…</small><i class="prog"><i id="triesBar"></i></i>';
+    var job = B.search(st, R), id = ++searching, t0 = Date.now();
+    (function slice() {
+      if (id !== searching || G.st !== st) return;
+      var s0 = Date.now(); do job.next(); while (Date.now() - s0 < 28 && job.tried() < PLANS);
+      var el = $('tries'); if (el) { el.textContent = 'Generating the optimal plan… ' + job.tried() + ' tried with your weather and money'; $('triesBar').style.width = Math.max(job.tried() / PLANS, (Date.now() - t0) / MAX_MS) * 100 + '%'; }
+      if (job.tried() < PLANS && Date.now() - t0 < MAX_MS) return void setTimeout(slice, 0);
+      st.best = job.result(); save(); if (el) splashBest(me, st.best, c.nothing);
+    })();
+  }
+  function bright(v) { return v < 40 ? '#f0907a' : v < 65 ? '#f0cf7a' : '#7fdcb9'; }
+  function splashRows(me, best) {
+    var s0 = G.st.start.basin;
+    $('splashRows').innerHTML = PILLARS.map(function (p) {
+      var k = p[0], v = me.basin[k], t = R.targets[k];
+      return '<div class="srow"><span class="k">' + p[1] + '</span><span class="nums"><b>' + Math.round(v) + '</b>' + (best ? ' <span>best ' + Math.round(best.basin[k]) + '</span>' : '') + ' <small class="' + (v >= t ? 'met' : '') + '">' + (v >= t ? 'target ' + t + ' met' : 'target ' + t + ' missed') + '</small></span>' +
+        '<span class="sbar">' + (best ? '<i class="b" style="width:' + best.basin[k] + '%"></i>' : '') + '<i class="m" style="width:' + v + '%;background:' + bright(v) + '"></i><em class="t" style="left:' + t + '%"></em><em class="s" style="left:' + s0[k] + '%"></em></span></div>';
+    }).join('') + '<p class="key"><i class="kt"></i>target <i class="ks"></i>where it stood in ' + R.startYear + (best ? ' <i class="kb"></i>best plan found' : '') + '</p>';
+  }
+  function splashBest(me, best, nothing) {
+    var gap = best.basin.overall - nothing, share = gap > 0 ? E.clamp((me.basin.overall - nothing) / gap) : 1, bestOut = best.moves.filter(function (m) { return m.type === 'remove_dam'; }), left = Math.floor(G.st.budget);
+    $('bestBox').innerHTML = '<span>Best plan found</span><b style="color:' + bright(best.basin.overall) + '">' + Math.round(best.basin.overall) + '</b><small>' + (best.won ? 'all targets met in ' + best.wonAt : 'could not meet every target either') + '</small>';
+    splashRows(me, best);
+    $('verdict').innerHTML = best.yours ? '<p class="verdict"><b>Yours is the best plan found.</b> None of ' + best.tried + ' other plans beat it.</p>' : '<p class="verdict">You got <b>' + Math.round(share * 100) + '%</b> of the way from doing nothing to the best plan found.</p>';
+    if (best.yours) { $('splashPlan').innerHTML = chart(me, null); return; }
+    var use = function (d, type) { var m = d.moves.filter(function (x) { return x.type === type; }); if (!m.length) return '<span class="none">none</span>'; var a = m.map(function (x) { return x.year; }), mid = a[Math.floor(a.length / 2)]; return '<b>' + m.length + '</b> <small>' + (type === 'remove_dam' ? 'ordered ' : a.length === 1 ? 'in ' + a[0] : 'half by ') + (type === 'remove_dam' ? (a[0] === a[a.length - 1] ? a[0] : a[0] + '–' + a[a.length - 1]) : a.length === 1 ? '' : mid) + '</small>'; };
+    var h = chart(me, best) + '<h3>What the best plan did differently</h3><table><tr><th></th><th>You</th><th>Best plan</th></tr>';
+    WORK.forEach(function (w) { var a = use(me, w[0]), b = use(best, w[0]); if (a === b && a.indexOf('none') > 0) return; h += '<tr><td>' + w[1] + '</td><td>' + a + '</td><td>' + b + '</td></tr>'; });
+    h += '<tr><td>Spent on projects</td><td><b>$' + me.spent + 'M</b>' + (left >= 1 ? ' <small>$' + left + 'M unused</small>' : '') + '</td><td><b>$' + best.spent + 'M</b></td></tr></table>';
+    h += timeline(best) + '<p class="fine">Found by replaying your game ' + best.tried + ' times with different plans, looking for the highest overall health in ' + (R.startYear + R.years) + '. There are far too many plans to try them all, so a better one may exist.</p>';
+    $('splashPlan').innerHTML = h;
+  }
+
+  /* Overall health year by year, the player's river against the best plan. */
+  function chart(me, best) {
+    var y0 = R.startYear, y1 = y0 + R.years, X = function (y) { return 34 + (y - y0) / (y1 - y0) * 552; }, Y = function (v) { return 190 - v / 100 * 176; }, h = '<h3>How it unfolded</h3><svg class="chart" viewBox="0 0 600 216" role="img" aria-label="Overall health by year"><g class="grid">';
+    [0, 25, 50, 75, 100].forEach(function (v) { h += '<path d="M34 ' + Y(v) + 'H586"/><text x="28" y="' + (Y(v) + 4) + '" text-anchor="end">' + v + '</text>'; });
+    for (var y = y0; y <= y1; y += 10) h += '<text x="' + X(y) + '" y="210" text-anchor="' + (y === y1 ? 'end' : 'middle') + '">' + y + '</text>';
+    h += '</g>';
+    [[best, 'b', 'Best plan'], [me, 'y', 'You']].forEach(function (d) {
+      if (!d[0]) return; var at = {}; d[0].path.forEach(function (q) { at[q[0]] = q[1]; });
+      h += '<path class="' + d[1] + '" d="M' + d[0].path.map(function (q) { return X(q[0]).toFixed(1) + ' ' + Y(q[1]).toFixed(1); }).join(' L') + '"/>';
+      d[0].moves.forEach(function (m) { if (m.out && at[m.out] !== undefined) h += '<rect class="' + d[1] + '" x="' + (X(m.out) - 5) + '" y="' + (Y(at[m.out]) - 5) + '" width="10" height="10"><title>' + esc(m.dam) + ' out, ' + m.out + '</title></rect>'; });
+    });
+    return h + '</svg><p class="key left"><i class="ly"></i>you' + (best ? ' <i class="lb"></i>best plan' : '') + ' <i class="sq"></i>a dam comes out</p>';
+  }
+  /* Every move of the best plan, in the order it was made. */
+  function timeline(best) {
+    var years = [], by = {}, health = {}; best.path.forEach(function (q) { health[q[0]] = q[1]; });
+    best.moves.forEach(function (m) { if (!by[m.year]) { by[m.year] = {}; years.push(m.year); } var g = by[m.year]; if (m.dam) { (g.dams = g.dams || []).push(m); return; } var k = g[m.type] = g[m.type] || {}; k[m.node] = (k[m.node] || 0) + 1; });
+    var row = function (y) {
+      var g = by[y], o = '<li><b>' + y + (health[y] !== undefined ? '<small>health ' + Math.round(health[y]) + '</small>' : '') + '</b><div>';
+      (g.dams || []).forEach(function (m) { o += '<p class="dm">⛏️ Remove ' + esc(m.dam) + ' <small>ordered in ' + E.SEASONS[m.season].toLowerCase() + (m.out ? ', out in ' + m.out : '') + '</small></p>'; });
+      TOOLS.forEach(function (t) { if (!g[t.id] || t.id === 'dams') return; o += '<p>' + t.icon + ' ' + t.name + ': ' + P.order.filter(function (id) { return g[t.id][id]; }).map(function (id) { return esc(P.byId[id].name) + (g[t.id][id] > 1 ? ' ×' + g[t.id][id] : ''); }).join(', ') + '</p>'; });
+      return o + '</div></li>';
+    }, cut = R.startYear + 12, early = years.filter(function (y) { return y <= cut; }), late = years.filter(function (y) { return y > cut; });
+    return '<h3>The best plan, year by year</h3><ol class="plan">' + early.map(row).join('') + '</ol>' + (late.length ? '<details><summary>Show ' + late[0] + ' to ' + late[late.length - 1] + '</summary><ol class="plan">' + late.map(row).join('') + '</ol></details>' : '');
+  }
+
   function showSummary() {
+    if (G.st.over) return showSplash();
     var st = G.st, end = st.over || st.won, sc = E.score(st, R).basin, est = M.estimate(st, R).basin, c = end ? E.contributions(st, R) : null, W = E.when(R, st.t), h = '';
     h += '<h2>' + (st.won ? 'The Klamath is restored' : st.over ? 'The game is over' : 'Progress so far') + '</h2>';
     if (st.won) h += '<p>All three targets were met in <b>' + st.wonAt + '</b>, ' + (st.wonAt - R.startYear) + ' years in.' + (st.over ? '' : ' You can keep playing to ' + (R.startYear + R.years) + '.') + '</p>';
@@ -541,7 +619,7 @@
 
   /* ---------- input ---------- */
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],#menuBtn,#scene');
+    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],#menuBtn,#scene');
     if (!t) return;
     if (t.id === 'menuBtn') return showMenu();
     if (t.id === 'scene') { var r = t.getBoundingClientRect(); if (!(scene.dragged && scene.dragged())) scene.poke(ev.clientX - r.left, ev.clientY - r.top); return; }
@@ -554,7 +632,7 @@
       if (o === 'real') return showReal();
       if (o === 'summary') return showSummary();
       if (o === 'new') return showNewConfirm();
-      if (o === 'newyes') { $('modal').hidden = true; newGame(); G.startOnClose = true; return showIntro(); }
+      if (o === 'newyes') { searching++; $('modal').hidden = true; closeSplash(); newGame(); G.startOnClose = true; return showIntro(); }
     }
     if (t.dataset.info) return showInfo(t.dataset.info);
     if (t.dataset.speed) return setSpeed(+t.dataset.speed);
@@ -564,6 +642,7 @@
     if (t.dataset.start) return startProgram(t.dataset.start);
     if (t.dataset.watch) { var pr = G.st.mon.programs.filter(function (p) { return p.id === +t.dataset.watch; })[0]; if (pr) { G.sel = pr.node; G.view = 'now'; render(); showField(pr.last, false); } return; }
     if (t.dataset.stop) { M.stop(G.st, +t.dataset.stop); save(); return render(); }
+    if (t.dataset.splashclose !== undefined) return closeSplash();
     if (t.dataset.fieldskip !== undefined) return field.skip();
     if (t.dataset.fieldclose !== undefined) return closeField();
     if (t.dataset.tool && t.getAttribute('aria-disabled')) { if (!window.matchMedia('(hover: hover)').matches) toast(t.dataset.tip, 'warn'); return; }
@@ -577,7 +656,7 @@
     }
   });
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape') { if (!$('modal').hidden) closeModal(); else if (!$('field').hidden) closeField(); else if (G.tool !== 'inspect') { G.tool = 'inspect'; render(); } }
+    if (ev.key === 'Escape') { if (!$('splash').hidden) closeSplash(); else if (!$('modal').hidden) closeModal(); else if (!$('field').hidden) closeField(); else if (G.tool !== 'inspect') { G.tool = 'inspect'; render(); } }
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('g.node')) { ev.preventDefault(); ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); return; }
     if (ev.key === ' ' && $('modal').hidden && (ev.target === document.body || ev.target.id === 'scene' || (ev.target.closest && ev.target.closest('#timebar')))) { ev.preventDefault(); setSpeed(G.speed ? 0 : (G.lastSpeed || 1)); }
     if ($('modal').hidden && ['1', '2', '3'].indexOf(ev.key) >= 0 && ev.target === document.body) setSpeed(+ev.key);
@@ -594,7 +673,7 @@
   document.addEventListener('scroll', function () { $('tip').hidden = true; }, true);
 
   buildMap();
-  if (load()) { G.yearSnap = E.snapshot(G.st, R); render(true); } else { newGame(); G.startOnClose = true; showIntro(); }
+  if (load()) { G.yearSnap = E.snapshot(G.st, R); render(true); if (G.st.over) showSplash(); } else { newGame(); G.startOnClose = true; showIntro(); }
   requestAnimationFrame(loop);
   window.simRiverDebug = { G: G, tick: tick, scene: scene, setSpeed: setSpeed, field: function () { return field; } };
 })();

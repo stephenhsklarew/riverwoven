@@ -67,6 +67,11 @@
   <button data-speed="3" aria-label="Fastest" title="Fastest (3)">▶▶▶</button>
 </nav>
 
+<div id="splash" role="dialog" aria-modal="true" aria-label="Game over" hidden>
+  <svg class="waves" viewBox="0 0 1200 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 90 Q150 50 300 90 T600 90 T900 90 T1200 90 T1500 90 V300 H0Z"/><path d="M0 150 Q150 115 300 150 T600 150 T900 150 T1200 150 T1500 150 V300 H0Z"/><path d="M0 215 Q150 185 300 215 T600 215 T900 215 T1200 215 T1500 215 V300 H0Z"/></svg>
+  <svg class="leap" viewBox="-60 -30 120 60" aria-hidden="true"><path d="M-34 0 L-54 -17 L-47 0 L-54 17Z" fill="#a94c38"/><path d="M-36 0 Q0 -26 48 1 Q0 24 -36 0Z" fill="#d8664c"/><path d="M-4 -13 L8 -24 L14 -12Z" fill="#a94c38"/><path d="M26 -8 Q36 -5 48 1 Q36 8 26 9Z" fill="#7d9a80"/><circle cx="36" cy="-2" r="2.2" fill="#14211d"/></svg>
+  <div id="splashBody"></div>
+</div>
 <div id="tip" role="tooltip" hidden></div>
 <div id="modal" hidden><div class="scrim" data-close></div><div class="card" role="dialog" aria-modal="true"><div id="modalBody"></div></div></div>
 <p class="foot">Numbers are illustrative: directions and delays follow the real Klamath, sizes are approximate. <button class="link" data-open="real">How real is this?</button></p>
@@ -78,6 +83,7 @@
 <script src="js/scene3d.js"></script>
 <script src="js/monitor.js"></script>
 <script src="js/field.js"></script>
+<script src="js/best.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>
