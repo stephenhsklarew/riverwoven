@@ -2,7 +2,7 @@
    view in scene.js; this file wires them to the page. */
 (function () {
   'use strict';
-  var E = window.SimRiver, M = window.SimRiverMonitor, B = window.SimRiverBest, R = window.SimRiverKlamath, P = E.prepare(R);
+  var E = window.SimRiver, M = window.SimRiverMonitor, B = window.SimRiverBest, L = window.SimRiverLearn, R = window.SimRiverKlamath, P = E.prepare(R);
   var SAVE_KEY = 'simriver.' + R.id + '.v1';
   var G = { st: null, sel: 'irongate', news: [], report: null, view: 'now', tool: 'inspect', mode: 'restore', method: null, speed: 0, acc: 0, yearSnap: null, startOnClose: false };
   var $ = function (id) { return document.getElementById(id); };
@@ -248,15 +248,16 @@
       var cost = t.cost || (E.ACTIONS[t.id] && E.ACTIONS[t.id].cost), no = blocked(t.id);
       return toolButton('data-tool', t.id, t, cost ? '$' + cost + 'M' : '', G.tool === t.id, no ? (no.poor ? 'short' : 'xed') : '', no ? no.why : '');
     }).join('');
-    if (G.tool === 'inspect') h = '<b>Pick a tool</b> to use on ' + esc(n.name) + '. Crossed-out tools cannot be used here: point at one to see why.';
+    if (G.tool === 'inspect') h = '<b>Pick a tool</b> to use on ' + esc(n.name) + '. Crossed-out tools cannot be used here: point at one to see why.<span class="applyrow"><button class="learn" data-learn="remove_dam">📖 What does each of these do?</button></span>';
     else {
       var u = usable(G.tool, G.sel), a = u.ok[0] || u.list[0], t = TOOLS.filter(function (x) { return x.id === G.tool; })[0];
       h = '<b>' + t.icon + ' ' + (a ? esc(a.label.replace(/^Remove .*/, 'Remove dam')) : t.name) + '.</b> ' + (a ? esc(a.desc) : '') + ' ';
+      var les = L.LESSONS[G.tool]; h += '<span class="facts"><span><b>Helps</b> ' + esc(les.helps) + '</span><span><b>How long</b> ' + esc(les.time) + '</span><span><b>Watch out</b> ' + esc(les.watch) + '</span></span>';
       var c = u.ok.length ? (G.tool === 'remove_dam' ? '' : ' · ' + money(u.ok[0].cost)) : '';
       h += '<span class="applyrow"><button class="apply" data-apply' + (u.ok.length && !G.st.over ? '' : ' disabled') + '>Apply to ' + esc(n.name) + c + '</button>';
       if (u.ok.length) h += '<span class="yes">or pick another lit-up reach on the map.</span>';
       else h += '<span class="no">' + esc((blocked(G.tool) || {}).why || '') + '</span>';
-      h += '</span>';
+      h += '<button class="learn" data-learn="' + G.tool + '">📖 How this works</button></span>';
     }
     $('toolhint').innerHTML = h;
   }
@@ -497,6 +498,16 @@
   function modal(html) { $('modalBody').innerHTML = html; $('modal').hidden = false; var b = $('modalBody').querySelector('.btns button'); if (b) b.focus(); }
   function closeModal() { $('modal').hidden = true; if (G.startOnClose) { G.startOnClose = false; setSpeed(1); } }
   function showInfo(key) { var i = INFO[key]; if (i) modal('<h2>' + esc(i[0]) + '</h2><p>' + esc(i[1]) + '</p><div class="btns"><button data-close>Close</button></div>'); }
+  /* The restoration guide: one lesson per tool. */
+  function showLesson(id) {
+    var l = L.LESSONS[id], t = TOOLS.filter(function (x) { return x.id === id; })[0], list = TOOLS.filter(function (x) { return L.LESSONS[x.id]; }), i = list.indexOf(t), next = list[(i + 1) % list.length];
+    var h = '<div class="ltabs" role="tablist" aria-label="Restoration actions">' + list.map(function (x) { return '<button role="tab" aria-selected="' + (x === t) + '" aria-label="' + esc(x.name) + '" title="' + esc(x.name) + '" data-learn="' + x.id + '">' + x.icon + '</button>'; }).join('') + '</div>';
+    h += '<h2>' + esc(l.title) + '</h2><p>' + esc(l.what) + '</p><div class="ba"><figure>' + L.picture(l.a) + '<figcaption>Before</figcaption></figure><figure>' + L.picture(l.b) + '<figcaption>After</figcaption></figure></div>';
+    h += '<h3>Why it works</h3><ol class="steps">' + l.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>';
+    h += '<dl class="lfacts"><dt>Helps</dt><dd>' + esc(l.helps) + '</dd><dt>How long</dt><dd>' + esc(l.time) + '</dd><dt>Watch out</dt><dd>' + esc(l.watch) + '</dd><dt>Where</dt><dd>' + esc(l.where) + '</dd><dt>Check it with</dt><dd>' + l.measure.map(function (m) { return M.METHODS[m].icon + ' ' + M.METHODS[m].name; }).join(', ') + ', starting before you act</dd></dl>';
+    h += '<div class="real"><b>On the real Klamath</b><p>' + esc(l.real) + '</p></div>';
+    modal(h + '<div class="btns"><button data-close>Back to the river</button><button class="alt" data-learn="' + next.id + '">Next: ' + esc(next.name) + '</button></div>'); document.querySelector('#modal .card').scrollTop = 0;
+  }
   function showIntro() {
     modal('<h2>Restore the Klamath</h2>' +
       '<p>It is the summer of 2000. Four hydroelectric dams block the river, Upper Klamath Lake turns green every summer, and salmon have not been above Iron Gate since 1962.</p>' +
@@ -514,7 +525,7 @@
       '<div class="btns"><button data-close>Close</button></div>');
   }
   function showMenu() {
-    modal('<h2>simRiver</h2><div class="menu"><button data-open="intro">How to play</button><button data-open="real">How real is this?</button><button data-open="summary">Progress so far</button><button data-open="new">Start a new game</button></div><div class="btns"><button class="alt" data-close>Close</button></div>');
+    modal('<h2>simRiver</h2><div class="menu"><button data-open="intro">How to play</button><button data-learn="remove_dam">Restoration guide</button><button data-open="real">How real is this?</button><button data-open="summary">Progress so far</button><button data-open="new">Start a new game</button></div><div class="btns"><button class="alt" data-close>Close</button></div>');
   }
   function showNewConfirm() {
     modal('<h2>Start a new game?</h2><p>Your current river will be lost.</p><div class="btns"><button data-open="newyes">Start over</button><button class="alt" data-close>Keep playing</button></div>');
@@ -625,7 +636,7 @@
 
   /* ---------- input ---------- */
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],#menuBtn,#scene');
+    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],[data-learn],#menuBtn,#scene');
     if (!t) return;
     if (t.id === 'menuBtn') return showMenu();
     if (t.id === 'scene') { var r = t.getBoundingClientRect(); if (!(scene.dragged && scene.dragged())) scene.poke(ev.clientX - r.left, ev.clientY - r.top); return; }
@@ -648,6 +659,7 @@
     if (t.dataset.start) return startProgram(t.dataset.start);
     if (t.dataset.watch) { var pr = G.st.mon.programs.filter(function (p) { return p.id === +t.dataset.watch; })[0]; if (pr) { G.sel = pr.node; G.view = 'now'; render(); showField(pr.last, false); } return; }
     if (t.dataset.stop) { M.stop(G.st, +t.dataset.stop); save(); return render(); }
+    if (t.dataset.learn) return showLesson(t.dataset.learn);
     if (t.dataset.splashclose !== undefined) return closeSplash();
     if (t.dataset.fieldskip !== undefined) return field.skip();
     if (t.dataset.fieldclose !== undefined) return closeField();
