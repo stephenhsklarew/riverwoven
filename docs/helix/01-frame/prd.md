@@ -232,6 +232,28 @@ The river view is the largest thing on the screen.
   button uses the tool on it. Actions take effect over time and remain visible on the map and
   in the river view.
 
+### Subsystem: Monitoring
+
+Rules in [FEAT-002](features/FEAT-002-monitoring.md).
+
+- **FR-31** — Conditions that cannot be seen from the bank are unknown until
+  the player pays to measure them.
+- **FR-32** — The player can start monitoring programs at a reach: flow,
+  temperature, water chemistry, macroinvertebrates, eDNA and fish surveys.
+  Programs repeat by themselves until stopped.
+- **FR-33** — Monitoring has its own yearly budget, separate from projects, and
+  it does not carry over.
+- **FR-34** — Where the work allows, citizen scientists can do it more cheaply,
+  with more people and less accuracy.
+- **FR-35** — The player sees the work happen: people on the river, the sample
+  sorted, named and counted, and the result worked out from it.
+- **FR-36** — Scores are shown as ranges that narrow with monitoring and widen
+  as readings age.
+- **FR-37** — The yearly report covers only what was seen or measured, and names
+  a cause only where the evidence supports it.
+- **FR-38** — A restoration tool that cannot be used on the selected reach is
+  crossed out and cannot be pressed; pointing at it (or tapping it) says why.
+
 ### Subsystem: Feedback and learning
 
 - **FR-22** — At the end of each year, the game reports the most significant
@@ -373,6 +395,7 @@ the owner says otherwise.
 | Network | The 16 nodes proposed in FR-1 |
 | Species | Chinook, coho, steelhead, Pacific lamprey, C'waam and Koptu (as one), redband trout; native plants, aquatic insects and wildlife as indexes; non-native species as one pressure |
 | Screen (revised after owner feedback: "feel more like SimCity and SimAnt; water view much larger and animated") | Running clock with pause and three speeds; large animated 3D river view that can be spun and seen from above (`js/scene3d.js`, with the flat view `js/scene.js` as a fallback); dam demolitions; toolbar of tools with an Apply button; pop-up news. Replaces step buttons, the small static cutaway and action cards. The rules did not change |
+| Monitoring (owner request) | Paid, repeating programs with visible fieldwork; separate budget; professional or volunteer crews; scores as ranges. The river model did not change |
 | Clock | Starts in summer 2000, so the bloom is the first thing seen; 160 seasonal steps to summer 2040 |
 | Targets | One per pillar, not one number: natural form 78, water quality 88, native community 60 |
 | Budget | $160M to start, $55M each winter, unspent money carries over |
