@@ -30,14 +30,17 @@
   };
 
   function create(canvas) {
-    var renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true });
+    var renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+    renderer.setClearColor(0x000000, 0); renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
     var scene = new T.Scene(), cam = new T.PerspectiveCamera(34, 1.6, 1, 900);
     var v = null, c = null, key = null, t = 0, last = 0, running = true, cw = 0, ch = 0;
     var sky = [138, 194, 232], grassC = [110, 152, 84], leafC = [84, 142, 78], bareK = 0, snowK = 0, waterC = [70, 140, 180];
     var NUM = ['level', 'down', 'A', 'turb', 'pulse', 'riparian', 'flood', 'marsh', 'invasive', 'insects', 'dam', 'mud', 'flow'];
 
-    scene.add(new T.HemisphereLight(0xffffff, 0x8a7a60, 0.78));
-    var sun = new T.DirectionalLight(0xfff2d8, 0.75); sun.position.set(40, 80, 30); scene.add(sun);
+    var hemi = new T.HemisphereLight(0xdfeeff, 0x8a7a60, 0.72); scene.add(hemi);
+    var sun = new T.DirectionalLight(0xfff0d2, 0.85); sun.position.set(48, 78, 36); scene.add(sun);
+    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.5;
+    var shc = sun.shadow.camera; shc.left = -78; shc.right = 78; shc.top = 78; shc.bottom = -78; shc.near = 1; shc.far = 260; shc.updateProjectionMatrix();
     var flashLight = new T.PointLight(0xffb060, 0, 260); flashLight.position.set(0, 14, ZD); scene.add(flashLight);
 
     /* ----- camera: drag to spin, buttons for set views ----- */
@@ -87,45 +90,89 @@
     }
     var wetUp = null, wetDown = null;
 
-    var NX = 100, NZ = 35, tgeo = new T.BufferGeometry(), tpos = new Float32Array((NX + 1) * (NZ + 1) * 3), tcol = new Float32Array((NX + 1) * (NZ + 1) * 3);
+    var NX = 100, NZ = 70, tgeo = new T.BufferGeometry(), tpos = new Float32Array((NX + 1) * (NZ + 1) * 3), tcol = new Float32Array((NX + 1) * (NZ + 1) * 3);
     (function () {
       var idx = [], i, j;
       for (j = 0; j < NZ; j++) for (i = 0; i < NX; i++) { var a = j * (NX + 1) + i, b = a + 1, d = a + NX + 1, e = d + 1; idx.push(a, d, b, b, d, e); }
       tgeo.setIndex(idx); tgeo.setAttribute('position', new T.BufferAttribute(tpos, 3)); tgeo.setAttribute('color', new T.BufferAttribute(tcol, 3));
     })();
-    var terrain = new T.Mesh(tgeo, new T.MeshPhongMaterial({ vertexColors: true, flatShading: true, shininess: 4 })); scene.add(terrain);
-    var sides = new T.Mesh(new T.BufferGeometry(), new T.MeshPhongMaterial({ color: 0x8a7458, flatShading: true, shininess: 2, side: T.DoubleSide })); scene.add(sides);
-    var floor = new T.Mesh(new T.PlaneGeometry(HX * 2, HZ * 2), new T.MeshBasicMaterial({ color: 0x5e4e3a })); floor.rotation.x = Math.PI / 2; floor.position.y = BASE; scene.add(floor);
+    var terrain = new T.Mesh(tgeo, new T.MeshPhongMaterial({ vertexColors: true, shininess: 3 })); terrain.receiveShadow = true; scene.add(terrain);
+    var sides = new T.Mesh(new T.BufferGeometry(), new T.MeshPhongMaterial({ vertexColors: true, shininess: 2, side: T.DoubleSide })); scene.add(sides);
+    var floor = new T.Mesh(new T.PlaneGeometry(HX * 2, HZ * 2), new T.MeshBasicMaterial({ color: 0x4e443a })); floor.rotation.x = Math.PI / 2; floor.position.y = BASE; scene.add(floor);
+    // rocks and grass, drawn as instances
+    var NROCK = 150, NTUFT = 620, dummy = new T.Object3D();
+    var rocks = new T.InstancedMesh(new T.DodecahedronGeometry(1, 0), new T.MeshPhongMaterial({ color: 0x8f8a80, flatShading: true, shininess: 8 }), NROCK); rocks.castShadow = rocks.receiveShadow = true; scene.add(rocks);
+    var tuftG = new T.ConeGeometry(0.34, 1, 4); tuftG.translate(0, 0.5, 0);
+    var tuftM = new T.MeshPhongMaterial({ color: 0x6e9850, flatShading: true, shininess: 2 }), tufts = new T.InstancedMesh(tuftG, tuftM, NTUFT), tuftP = []; scene.add(tufts);
     function buildGround() {
-      var i, j, k = 0, x, z;
-      for (j = 0; j <= NZ; j++) for (i = 0; i <= NX; i++) { x = -HX + i; z = -HZ + j * 2; tpos[k++] = x; tpos[k++] = ground(x, z); tpos[k++] = z; }
+      var i, j, k = 0, x, z, dz = HZ * 2 / NZ;
+      for (j = 0; j <= NZ; j++) for (i = 0; i <= NX; i++) { x = -HX + i; z = -HZ + j * dz; tpos[k++] = x; tpos[k++] = ground(x, z); tpos[k++] = z; }
       tgeo.attributes.position.needsUpdate = true; tgeo.computeVertexNormals(); tgeo.computeBoundingSphere();
-      var p = [], q = function (x1, z1, x2, z2) { var y1 = ground(x1, z1), y2 = ground(x2, z2); p.push(x1, y1, z1, x1, BASE, z1, x2, y2, z2, x2, y2, z2, x1, BASE, z1, x2, BASE, z2); };
+      // cut faces of the block, coloured in layers: dark topsoil, pale subsoil, bedrock
+      var p = [], cl = [], L = [[0, [92, 70, 48]], [1.1, [104, 80, 54]], [1.5, [158, 132, 96]], [5, [146, 120, 90]], [5.6, [112, 104, 96]], [99, [84, 80, 78]]];
+      var q = function (x1, z1, x2, z2) {
+        var y1 = ground(x1, z1), y2 = ground(x2, z2);
+        for (var r = 0; r < L.length - 1; r++) {
+          var a1 = Math.max(BASE, y1 - L[r][0]), b1 = Math.max(BASE, y1 - L[r + 1][0]), a2 = Math.max(BASE, y2 - L[r][0]), b2 = Math.max(BASE, y2 - L[r + 1][0]), ca = L[r][1], cb = L[r + 1][1];
+          p.push(x1, a1, z1, x1, b1, z1, x2, a2, z2, x2, a2, z2, x1, b1, z1, x2, b2, z2);
+          [ca, cb, ca, ca, cb, cb].forEach(function (cc, n) { var w = 0.92 + 0.14 * rnd((n % 2 ? x1 : x2) * 3.1 + z1 * 1.7 + r); cl.push(cc[0] / 255 * w, cc[1] / 255 * w, cc[2] / 255 * w); });
+        }
+      };
       for (i = 0; i < NX; i++) { q(-HX + i, HZ, -HX + i + 1, HZ); q(-HX + i + 1, -HZ, -HX + i, -HZ); }
-      for (j = 0; j < NZ; j++) { q(HX, -HZ + j * 2 + 2, HX, -HZ + j * 2); q(-HX, -HZ + j * 2, -HX, -HZ + j * 2 + 2); }
-      sides.geometry.dispose(); sides.geometry = new T.BufferGeometry(); sides.geometry.setAttribute('position', new T.Float32BufferAttribute(p, 3)); sides.geometry.computeVertexNormals();
+      for (j = 0; j < NZ; j++) { q(HX, -HZ + j * dz + dz, HX, -HZ + j * dz); q(-HX, -HZ + j * dz, -HX, -HZ + j * dz + dz); }
+      sides.geometry.dispose(); sides.geometry = new T.BufferGeometry(); sides.geometry.setAttribute('position', new T.Float32BufferAttribute(p, 3)); sides.geometry.setAttribute('color', new T.Float32BufferAttribute(cl, 3)); sides.geometry.computeVertexNormals();
       wetUp = wet(c.level); wetDown = wet(c.down);
+      for (i = 0; i < NROCK; i++) {
+        z = -HZ + 1.5 + rnd(i * 3.3 + v.seedN) * (HZ * 2 - 3);
+        var w = wet(riverLevel() + 3) || [-10, 10], near = i < NROCK * 0.7; // most rocks lie in and beside the channel
+        x = near ? meander(z) + lerp(w[0] - 3, w[1] + 3, rnd(i * 7.7 + 2)) : -HX + 2 + rnd(i * 5.1 + 9) * (HX * 2 - 4);
+        var sz = (near ? 0.35 : 0.5) + rnd(i + 31) * rnd(i + 32) * 1.5;
+        dummy.position.set(x, ground(x, z) + sz * 0.15, z); dummy.rotation.set(rnd(i) * 6, rnd(i + 1) * 6, rnd(i + 2) * 6); dummy.scale.set(sz * 1.3, sz * 0.7, sz); dummy.updateMatrix(); rocks.setMatrixAt(i, dummy.matrix);
+      }
+      rocks.instanceMatrix.needsUpdate = true;
+      tuftP = []; for (i = 0; i < NTUFT; i++) { x = -HX + 1 + rnd(i * 2.3 + v.seedN) * (HX * 2 - 2); z = -HZ + 1 + rnd(i * 4.1 + 5) * (HZ * 2 - 2); tuftP.push([x, ground(x, z), z, 0.6 + rnd(i + 3) * 1.1, rnd(i + 8)]); }
     }
     function paintGround() {
-      var k = 0, n = (NX + 1) * (NZ + 1), bed = mix([112, 100, 78], waterC, 0.45), dry = [178, 164, 126], mud = [150, 124, 90];
-      var green = mix(dry, grassC, clamp(0.25 + c.riparian * 0.9, 0, 1)), mudG = mix(mud, grassC, clamp(c.riparian * 1.15 - 0.1, 0, 1));
+      var k = 0, n = (NX + 1) * (NZ + 1), bed = mix([118, 108, 88], waterC, 0.4), dry = [182, 166, 124], mud = [146, 120, 88], gravel = [178, 170, 152];
+      var lush = clamp(0.25 + c.riparian * 0.9, 0, 1), green = mix(dry, grassC, lush), deep = mix(green, [44, 84, 46], 0.4 * lush), mudG = mix(mud, grassC, clamp(c.riparian * 1.15 - 0.1, 0, 1));
       for (var i = 0; i < n; i++) {
-        var y = tpos[i * 3 + 1], z = tpos[i * 3 + 2], lv = levelAt(z), cc;
-        if (y < lv + 0.15) cc = bed;
-        else { cc = c.mud > 0.3 && y < RES + 0.6 && z < ZD ? mudG : green; cc = mix(cc, [196, 184, 150], clamp(1 - (y - lv) / 1.4, 0, 0.6)); if (snowK > 0.3) cc = mix(cc, [238, 242, 242], (snowK - 0.3) * 1.1); cc = mix(cc, [0, 0, 0], rnd(i) * 0.05); }
+        var x = tpos[i * 3], y = tpos[i * 3 + 1], z = tpos[i * 3 + 2], lv = levelAt(z), cc, g = rnd(i) - 0.5;
+        var n1 = 0.5 + 0.5 * Math.sin(x * 0.21 + z * 0.13 + v.seedN) * Math.sin(z * 0.19 - x * 0.07), n2 = 0.5 + 0.5 * Math.sin(x * 0.53 - z * 0.41) * Math.sin(z * 0.37 + x * 0.29);
+        if (y < lv + 0.1) cc = mix(bed, [70, 66, 60], clamp((lv - y) / 9, 0, 0.5) + g * 0.12);
+        else {
+          cc = c.mud > 0.3 && y < RES + 0.6 && z < ZD ? mix(mudG, mud, n2 * 0.3 * (1 - c.riparian)) : mix(mix(green, deep, n1 * 0.8), dry, n2 * 0.45 * (1 - lush));
+          cc = mix(cc, gravel, clamp(1 - (y - lv - 0.1) / 1.5, 0, 0.85) * (0.6 + 0.4 * n2));
+          if (y - lv < 0.5) cc = mix(cc, [120, 110, 92], 0.35); // damp edge
+          if (snowK > 0.3) cc = mix(cc, [240, 244, 246], clamp((snowK - 0.3) * 1.2 * (0.75 + n1 * 0.4), 0, 1));
+          cc = mix(cc, g > 0 ? [255, 255, 255] : [0, 0, 0], Math.abs(g) * 0.1);
+        }
         tcol[k++] = cc[0] / 255; tcol[k++] = cc[1] / 255; tcol[k++] = cc[2] / 255;
       }
       tgeo.attributes.color.needsUpdate = true;
+      tuftM.color.copy(col(mix(mix(grassC, [60, 110, 56], 0.3), dry, 0.5 * (1 - lush))));
+      for (i = 0; i < NTUFT; i++) {
+        var tp = tuftP[i], show = tp[1] > levelAt(tp[2]) + 0.5 && tp[4] < 0.25 + lush * 0.75 && !(c.mud > 0.3 && tp[1] < RES + 0.6 && tp[2] < ZD && tp[4] > c.riparian) && snowK < 0.75;
+        dummy.position.set(tp[0], tp[1] - 0.05, tp[2]); dummy.rotation.set(0, tp[4] * 6, (tp[4] - 0.5) * 0.3); dummy.scale.setScalar(show ? tp[3] : 0.0001); dummy.updateMatrix(); tufts.setMatrixAt(i, dummy.matrix);
+      }
+      tufts.instanceMatrix.needsUpdate = true;
+      var box = canvas.parentNode; if (box) box.style.background = 'linear-gradient(rgb(' + mix(sky, [70, 120, 180], 0.3).map(Math.round) + '), rgb(' + mix(sky, [255, 255, 255], 0.6).map(Math.round) + ') 78%, rgb(' + mix(sky, [236, 226, 204], 0.7).map(Math.round) + '))';
     }
 
     /* ----- water ----- */
-    var wmat = new T.MeshPhongMaterial({ color: 0x468cb4, transparent: true, opacity: 0.5, shininess: 40, specular: 0x33444c, side: T.DoubleSide, depthWrite: false });
+    var ripple = (function () { // a tiling ripple pattern, used as the water's surface relief
+      var N = 128, cv = document.createElement('canvas'); cv.width = cv.height = N; var cx = cv.getContext('2d'), im = cx.createImageData(N, N), k = TAU / N;
+      var hgt = function (x, y) { return Math.sin(y * k * 2 + Math.sin(x * k) * 2.2) + 0.5 * Math.sin(y * k * 5 + x * k * 2 + Math.sin(x * k * 3) * 1.3) + 0.3 * Math.sin(x * k * 4 - y * k * 3 + Math.sin(y * k * 2) * 2); };
+      for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) { var dx = hgt(x + 1, y) - hgt(x - 1, y), dy = hgt(x, y + 1) - hgt(x, y - 1), i = (y * N + x) * 4; im.data[i] = 128 + dx * 150; im.data[i + 1] = 128 + dy * 150; im.data[i + 2] = 255; im.data[i + 3] = 255; }
+      cx.putImageData(im, 0, 0); var tx = new T.CanvasTexture(cv); tx.wrapS = tx.wrapT = T.RepeatWrapping; tx.repeat.set(3, 2.2); return tx;
+    })();
+    var wmat = new T.MeshPhongMaterial({ color: 0x468cb4, transparent: true, opacity: 0.5, shininess: 26, specular: 0x232b30, normalMap: ripple, normalScale: new T.Vector2(0.3, 0.3), side: T.DoubleSide, depthWrite: false });
     var fmat = new T.MeshBasicMaterial({ color: 0x468cb4, transparent: true, opacity: 0.5, side: T.DoubleSide, depthWrite: false });
     var wUp = new T.Mesh(new T.PlaneGeometry(1, 1), wmat), wDown = new T.Mesh(new T.PlaneGeometry(1, 1), wmat), wFall = new T.Mesh(new T.PlaneGeometry(1, 1), wmat);
     wUp.rotation.x = wDown.rotation.x = -Math.PI / 2; wUp.renderOrder = wDown.renderOrder = wFall.renderOrder = 2; scene.add(wUp, wDown, wFall);
     var faces = new T.Mesh(new T.BufferGeometry(), fmat); faces.renderOrder = 1; scene.add(faces);
     var faceKey = '';
     function placeWater() {
+      ripple.offset.y = (ripple.offset.y + (0.01 + c.flow * 0.14) * 0.016) % 1; ripple.offset.x = Math.sin(t * 0.2) * 0.02; wmat.normalScale.setScalar(v.slack ? 0.1 : 0.16 + 0.16 * c.flow);
       wUp.scale.set(HX * 2, HZ + ZD, 1); wUp.position.set(0, c.level + Math.sin(t * 1.3) * 0.05, (ZD - HZ) / 2);
       wDown.scale.set(HX * 2, HZ - ZD, 1); wDown.position.set(0, c.down + Math.sin(t * 1.3 + 1) * 0.05, (ZD + HZ) / 2);
       var gap = c.level - c.down; wFall.visible = gap > 0.3 && c.dam < 0.5; // the lake pouring out where the dam stood
@@ -145,34 +192,53 @@
       var toe = new T.Mesh(new T.BoxGeometry(HX * 2 - 2, 14, 5), concrete); toe.position.set(0, -8, 3); toe.rotation.x = -0.35; dam.add(toe);
       var rail = new T.Mesh(new T.BoxGeometry(HX * 2 - 2, 0.8, 5), new T.MeshPhongMaterial({ color: 0x86888b })); rail.position.y = 12.2; dam.add(rail);
       for (var i = 0; i < 5; i++) { var g = new T.Mesh(new T.BoxGeometry(3, 7, 0.6), new T.MeshPhongMaterial({ color: 0x5c6064 })); g.position.set(-12 + i * 6, 6, 2.1); dam.add(g); }
-      dam.position.z = ZD; scene.add(dam);
+      dam.children.forEach(function (m) { m.castShadow = m.receiveShadow = true; }); dam.position.z = ZD; scene.add(dam);
     })();
     var charges = [];
     for (var ci = 0; ci < 6; ci++) { var ch1 = new T.Mesh(new T.SphereGeometry(0.9, 8, 6), new T.MeshBasicMaterial({ color: 0xff3020 })); ch1.position.set(-30 + ci * 12, 2 + (ci % 2) * 5, ZD - 2.4); ch1.visible = false; scene.add(ch1); charges.push(ch1); }
 
     /* ----- plants ----- */
-    var trunkG = new T.CylinderGeometry(0.3, 0.45, 1, 5), coneG = new T.ConeGeometry(1, 1, 6), ballG = new T.IcosahedronGeometry(1, 0);
-    var trunkM = new T.MeshPhongMaterial({ color: 0x5e4630, flatShading: true }), firM = new T.MeshPhongMaterial({ color: 0x32604a, flatShading: true }), leafM = new T.MeshPhongMaterial({ color: 0x548e4e, flatShading: true }), leafM2 = new T.MeshPhongMaterial({ color: 0x4a8246, flatShading: true });
-    var reedM = new T.MeshPhongMaterial({ color: 0x60924a, flatShading: true }), weedM = new T.MeshPhongMaterial({ color: 0xd6bc3c, flatShading: true });
+    function blob(seed) { // a lumpy ball: one clump of leaves
+      var g = new T.SphereGeometry(1, 10, 8), p = g.attributes.position;
+      for (var i = 0; i < p.count; i++) { var x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + 0.2 * Math.sin(x * 3.1 + seed) * Math.sin(y * 2.7 + seed * 2) + 0.14 * Math.sin(z * 4.3 + seed * 3) + 0.08 * Math.sin((x + y + z) * 7 + seed); p.setXYZ(i, x * k, y * k * 0.92, z * k); }
+      g.computeVertexNormals(); return g;
+    }
+    var trunkG = new T.CylinderGeometry(0.22, 0.5, 1, 7), coneG = new T.ConeGeometry(1, 1, 6), firG = new T.ConeGeometry(1, 1, 10), ballG = new T.IcosahedronGeometry(1, 0), blobs = [blob(1), blob(4.2), blob(8.7)];
+    var trunkM = new T.MeshPhongMaterial({ color: 0x5a4532, shininess: 2 }), firM = new T.MeshPhongMaterial({ color: 0x32604a, flatShading: true, shininess: 2 }), leafM = new T.MeshPhongMaterial({ color: 0x548e4e, shininess: 4 }), leafM2 = new T.MeshPhongMaterial({ color: 0x4a8246, shininess: 4 }), willowM = new T.MeshPhongMaterial({ color: 0x7c9a5c, shininess: 4 });
+    var reedM = new T.MeshPhongMaterial({ color: 0x60924a, flatShading: true }), stalkM = new T.MeshPhongMaterial({ color: 0x9aa070, flatShading: true }), weedM = new T.MeshPhongMaterial({ color: 0xe6c62e, emissive: 0x4a3a00, flatShading: true });
+    var stalkG = new T.CylinderGeometry(0.035, 0.05, 1, 4); stalkG.translate(0, 0.5, 0); var headG = new T.IcosahedronGeometry(0.16, 0);
     var trees = [], reeds = [], weeds = [], plantRoot = new T.Group(); scene.add(plantRoot);
+    function leafBall(g, mat, sx, sy, sz, x, y, z, n) { var b = new T.Mesh(blobs[n % 3], mat); b.userData.s = new T.Vector3(sx, sy, sz); b.scale.copy(b.userData.s); b.position.set(x, y, z); b.rotation.y = n * 2.1; b.castShadow = true; g.add(b); return b; }
     function buildPlants() {
       while (plantRoot.children.length) plantRoot.remove(plantRoot.children[0]);
-      trees = []; reeds = []; weeds = []; var i, x, z, g;
-      for (i = 0; i < 90; i++) {
+      trees = []; reeds = []; weeds = []; var i, x, z, g, k;
+      for (i = 0; i < 140; i++) {
         x = -HX + 2 + rnd(i * 3 + v.seedN) * (HX * 2 - 4); z = -HZ + 2 + rnd(i * 5 + v.seedN + 1) * (HZ * 2 - 4);
-        if (ground(x, z) < -6) continue;
-        var con = rnd(i + 70) < 0.32, s = 0.8 + rnd(i + 40) * 0.6; g = new T.Group();
-        var tr = new T.Mesh(trunkG, trunkM); tr.scale.set(1, con ? 3 : 4, 1); tr.position.y = con ? 1.5 : 2; g.add(tr);
-        if (con) { for (var k = 0; k < 3; k++) { var cn = new T.Mesh(coneG, firM); cn.scale.set(2.6 - k * 0.6, 3.4, 2.6 - k * 0.6); cn.position.y = 3.4 + k * 2; g.add(cn); } }
-        else { var b = new T.Mesh(ballG, i % 2 ? leafM : leafM2); b.scale.set(2.7, 2.9, 2.7); b.position.y = 5.6; b.rotation.y = rnd(i) * 6; g.add(b); var b2 = new T.Mesh(ballG, i % 2 ? leafM2 : leafM); b2.scale.set(1.8, 1.8, 1.8); b2.position.set(1.6, 4.3, 0.6); g.add(b2); }
-        g.position.set(x, 0, z); g.scale.setScalar(0.001); plantRoot.add(g);
-        trees.push({ m: g, x: x, z: z, pr: rnd(i * 7 + v.seedN + 2), s: s, g: 0, ph: rnd(i + 11) * TAU, con: con, leaf: con ? null : g.children.slice(1) });
+        var gy = ground(x, z); if (gy < -6) continue;
+        var shrub = i >= 95, con = !shrub && rnd(i + 70) < 0.34, s = (shrub ? 0.7 : 0.75) + rnd(i + 40) * (con ? 0.9 : 0.65), leaf = []; g = new T.Group();
+        if (shrub) { // willow and alder thickets
+          for (k = 0; k < 3; k++) leaf.push(leafBall(g, willowM, 1.5 - k * 0.2, 1.1, 1.4, (k - 1) * 1.1, 0.9 + (k % 2) * 0.5, (k % 2) * 0.8, i + k));
+        } else {
+          var tr = new T.Mesh(trunkG, trunkM); tr.scale.set(con ? 1.1 : 1.3, con ? 4 : 4.6, con ? 1.1 : 1.3); tr.position.y = con ? 2 : 2.3; tr.castShadow = true; g.add(tr);
+          if (con) { for (k = 0; k < 6; k++) { var cn = new T.Mesh(firG, firM); var r = 2.7 - k * 0.42; cn.scale.set(r, 2.6, r); cn.position.y = 3 + k * 1.45; cn.rotation.y = k * 0.6; cn.castShadow = true; g.add(cn); } }
+          else {
+            var m1 = i % 2 ? leafM : leafM2, m2 = i % 2 ? leafM2 : leafM;
+            leaf.push(leafBall(g, m1, 2.6, 2.5, 2.6, 0, 6.1, 0, i)); leaf.push(leafBall(g, m2, 1.9, 1.7, 1.9, 1.7, 4.9, 0.7, i + 1)); leaf.push(leafBall(g, m2, 1.8, 1.6, 1.8, -1.5, 5.1, -0.8, i + 2)); leaf.push(leafBall(g, m1, 1.6, 1.5, 1.6, 0.2, 5, -1.6, i + 3));
+            for (k = 0; k < 2; k++) { var br = new T.Mesh(trunkG, trunkM); br.scale.set(0.5, 2.4, 0.5); br.position.set(k ? 0.8 : -0.7, 4.3, k ? 0.3 : -0.4); br.rotation.z = k ? -0.6 : 0.55; g.add(br); }
+          }
+        }
+        g.position.set(x, 0, z); g.rotation.y = rnd(i + 5) * 6; g.scale.setScalar(0.001); plantRoot.add(g);
+        trees.push({ m: g, x: x, z: z, pr: rnd(i * 7 + v.seedN + 2), s: s, g: 0, ph: rnd(i + 11) * TAU, con: con, leaf: leaf.length ? leaf : null });
       }
       for (i = 0; i < 110; i++) {
         z = -HZ + 1 + rnd(i * 5 + 1) * (HZ * 2 - 2); g = new T.Mesh(coneG, reedM); g.scale.set(0.22, 3.2, 0.22); plantRoot.add(g);
         reeds.push({ m: g, z: z, side: i % 2 ? 1 : -1, off: rnd(i * 9 + 4) * 5, pr: rnd(i * 9 + 5), g: 0, ph: rnd(i) * TAU });
       }
-      for (i = 0; i < 60; i++) { x = -HX + 2 + rnd(i * 13 + 5) * (HX * 2 - 4); z = -HZ + 2 + rnd(i * 11 + 3) * (HZ * 2 - 4); g = new T.Mesh(coneG, weedM); g.scale.set(0.7, 1.3, 0.7); g.rotation.x = Math.PI; plantRoot.add(g); weeds.push({ m: g, x: x, z: z, pr: rnd(i * 17 + 8), g: 0 }); }
+      for (i = 0; i < 60; i++) { // yellow star-thistle: a spray of grey-green stalks with yellow flower heads
+        x = -HX + 2 + rnd(i * 13 + 5) * (HX * 2 - 4); z = -HZ + 2 + rnd(i * 11 + 3) * (HZ * 2 - 4); g = new T.Group();
+        for (k = 0; k < 5; k++) { var st = new T.Mesh(stalkG, stalkM), a = k * 1.26 + i, lean = 0.25 + rnd(i + k) * 0.4, hgt = 1.1 + rnd(i * 3 + k) * 0.9; st.scale.y = hgt; st.rotation.set(Math.cos(a) * lean, 0, Math.sin(a) * lean); g.add(st); var hd = new T.Mesh(headG, weedM); hd.position.set(-Math.sin(Math.sin(a) * lean) * hgt, Math.cos(lean) * hgt, Math.sin(Math.cos(a) * lean) * hgt); g.add(hd); }
+        plantRoot.add(g); weeds.push({ m: g, x: x, z: z, pr: rnd(i * 17 + 8), g: 0 });
+      }
     }
     function wantTree(tr) {
       var gy = ground(tr.x, tr.z);
@@ -255,7 +321,7 @@
     var blast = null, chunks = [], puffs = [], chunkG = new T.DodecahedronGeometry(1, 0), puffG = new T.IcosahedronGeometry(1, 1);
     function detonate() {
       var i, m;
-      for (i = 0; i < 80; i++) { m = new T.Mesh(chunkG, concrete); var s = rr(0.6, 2.4); m.scale.set(s, s * rr(0.5, 1), s * rr(0.6, 1.2)); m.position.set(rr(-HX + 4, HX - 4), rr(-8, 11), ZD + rr(-2, 2)); scene.add(m); var a = rr(0, TAU), up = rr(14, 46), out = rr(4, 26); chunks.push({ m: m, vx: Math.cos(a) * out * 0.6 + m.position.x * 0.12, vy: up, vz: Math.sin(a) * out, r: [rr(-6, 6), rr(-6, 6), rr(-6, 6)], life: rr(3, 5.5), wet: false }); }
+      for (i = 0; i < 80; i++) { m = new T.Mesh(chunkG, concrete); var s = rr(0.6, 2.4); m.scale.set(s, s * rr(0.5, 1), s * rr(0.6, 1.2)); m.position.set(rr(-HX + 4, HX - 4), rr(-8, 11), ZD + rr(-2, 2)); m.castShadow = true; scene.add(m); var a = rr(0, TAU), up = rr(14, 46), out = rr(4, 26); chunks.push({ m: m, vx: Math.cos(a) * out * 0.6 + m.position.x * 0.12, vy: up, vz: Math.sin(a) * out, r: [rr(-6, 6), rr(-6, 6), rr(-6, 6)], life: rr(3, 5.5), wet: false }); }
       for (i = 0; i < 46; i++) { m = new T.Mesh(puffG, new T.MeshBasicMaterial({ color: i % 3 ? 0xffa030 : 0xfff0b0, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false })); m.position.set(rr(-36, 36), rr(-4, 12), ZD + rr(-3, 3)); m.scale.setScalar(rr(2, 5)); scene.add(m); puffs.push({ m: m, fire: true, vx: rr(-10, 10), vy: rr(4, 26), vz: rr(-12, 12), grow: rr(5, 12), life: rr(0.5, 1.3), max: 1.3 }); }
       for (i = 0; i < 40; i++) { m = new T.Mesh(puffG, new T.MeshPhongMaterial({ color: i % 2 ? 0x55514c : 0x8a857c, transparent: true, opacity: 0.8, flatShading: true, depthWrite: false })); m.position.set(rr(-40, 40), rr(-6, 12), ZD + rr(-5, 5)); m.scale.setScalar(rr(2.5, 5)); scene.add(m); puffs.push({ m: m, vx: rr(-3, 3), vy: rr(5, 13), vz: rr(-4, 4), grow: rr(1.5, 3.2), life: rr(3, 6.5), max: 6.5 }); }
       for (i = 0; i < 200; i++) sprayP.push({ x: rr(-HX + 4, HX - 4), y: c.level, z: ZD + rr(-6, 3), vx: rr(-6, 6), vy: rr(10, 44), vz: rr(-14, 22), life: rr(0.8, 2.2) });
@@ -324,22 +390,23 @@
       if (Math.abs(c.flood - lastFlood) > 0.04) { lastFlood = c.flood; buildGround(); faceKey = ''; }
       placeWater();
       paintT -= dt; if (paintT < 0) { paintT = 0.2; paintGround(); }
-      renderer.setClearColor(col(sky)); wmat.color.copy(col(waterC)); fmat.color.copy(col(mix(waterC, [20, 46, 60], 0.3)));
+      wmat.color.copy(col(waterC)); fmat.color.copy(col(mix(waterC, [20, 46, 60], 0.3)));
       wmat.opacity = 0.46 + 0.46 * clamp(c.turb + c.pulse + c.A * 0.8, 0, 1); fmat.opacity = 0.42 + 0.4 * clamp(c.turb + c.pulse + c.A * 0.8, 0, 1);
       dam.visible = c.dam > 0.5 && !v.lake;
-      leafM.color.copy(col(leafC)); leafM2.color.copy(col(mix(leafC, [60, 120, 70], 0.25))); firM.color.copy(col(mix([50, 96, 74], [226, 232, 232], snowK * 0.4))); reedM.color.copy(col(mix([96, 146, 70], [176, 160, 96], bareK)));
+      leafM.color.copy(col(leafC)); leafM2.color.copy(col(mix(leafC, [60, 120, 70], 0.25))); firM.color.copy(col(mix([50, 96, 74], [226, 232, 232], snowK * 0.4))); reedM.color.copy(col(mix([96, 146, 70], [176, 160, 96], bareK))); willowM.color.copy(col(mix(mix([124, 154, 92], leafC, 0.35), [150, 130, 100], bareK * 0.5)));
+      sun.intensity = 0.85 - snowK * 0.2; hemi.intensity = 0.72 + snowK * 0.1;
 
       trees.forEach(function (tr) {
         tr.g += (wantTree(tr) - tr.g) * (1 - Math.exp(-dt * 0.5)); tr.m.visible = tr.g > 0.03; if (!tr.m.visible) return;
         tr.m.position.y = ground(tr.x, tr.z) - 0.2; tr.m.scale.setScalar(tr.s * (0.25 + 0.75 * tr.g)); tr.m.rotation.z = Math.sin(t * 1.1 + tr.ph) * 0.03;
-        if (tr.leaf) tr.leaf.forEach(function (l, li) { var q = 1 - bareK * 0.85; l.scale.setScalar((li ? 1.8 : 2.8) * q); });
+        if (tr.leaf) { var q = 1 - bareK * 0.8; tr.leaf.forEach(function (l) { l.scale.copy(l.userData.s).multiplyScalar(q); }); }
       });
       reeds.forEach(function (r) {
         var w = r.z < ZD ? wetUp : wetDown, on = r.pr < c.marsh && w ? 1 : 0; r.g += (on - r.g) * e * 0.5; r.m.visible = r.g > 0.05; if (!r.m.visible || !w) return;
         var x = meander(r.z) + (r.side < 0 ? w[0] - 2.5 + r.off * 0.5 : w[1] + 2.5 - r.off * 0.5), lv = levelAt(r.z);
         r.m.position.set(x, Math.min(ground(x, r.z), lv) + 1.5 * r.g, r.z); r.m.scale.y = 3.2 * r.g; r.m.rotation.z = Math.sin(t * 1.4 + r.ph) * 0.1;
       });
-      weeds.forEach(function (w) { var gy = ground(w.x, w.z), on = w.pr < clamp(v.invasive - 0.1, 0, 1) * (v.drained ? 1.5 : 0.7) * (1 - 0.6 * v.riparian) && gy > levelAt(w.z) + 0.6 ? 1 : 0; w.g += (on - w.g) * e * 0.5; w.m.visible = w.g > 0.05; w.m.position.set(w.x, gy + 0.6 * w.g, w.z); w.m.scale.y = 1.3 * w.g; });
+      weeds.forEach(function (w) { var gy = ground(w.x, w.z), on = w.pr < clamp(v.invasive - 0.1, 0, 1) * (v.drained ? 1.5 : 0.7) * (1 - 0.6 * v.riparian) && gy > levelAt(w.z) + 0.6 ? 1 : 0; w.g += (on - w.g) * e * 0.5; w.m.visible = w.g > 0.05; w.m.position.set(w.x, gy - 0.05, w.z); w.m.scale.setScalar(Math.max(0.001, w.g)); });
 
       if (Math.random() < dt * 0.5) syncFish(false);
       var sp = span();
@@ -398,7 +465,7 @@
         if (d.kind === 0) d.m.scale.set(0.16, 1.5 + c.flow * 3, 1); else d.m.scale.set(Math.min(d.r, hw), Math.min(d.r, hw) * 1.3, 1);
         d.m.visible = !(c.dam > 0.5 && Math.abs(d.z - ZD) < 3);
       });
-      clouds.forEach(function (m) { m.position.x += dt * 1.6; if (m.position.x > 100) m.position.x = -100; m.material.opacity = 0.85 * clamp(1 - (cs.ph - 0.55) / 0.35, 0, 1); m.visible = m.material.opacity > 0.02; });
+      clouds.forEach(function (m) { m.position.x += dt * 1.6; if (m.position.x > 100) m.position.x = -100; m.material.opacity = 0.85 * clamp(1 - (cs.ph - 0.3) / 0.3, 0, 1); m.visible = m.material.opacity > 0.02; });
 
       // camera
       cs.th += (cs.tth - cs.th) * Math.min(1, dt * 4); cs.ph += (cs.tph - cs.ph) * Math.min(1, dt * 4);
