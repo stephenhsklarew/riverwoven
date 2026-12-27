@@ -40,7 +40,7 @@
       return y + yo;
     }
     function surf() { return c.level + yo; }
-    function wave(x) { return Math.sin(x * 0.03 + t * 1.6) * 1.6 + Math.sin(x * 0.011 - t * 0.9) * 1.4; }
+    function wave(x) { var k = blast && blast.t > 1.1 ? 1 + 7 * Math.max(0, 1 - (blast.t - 1.1) / 4) : 1; return (Math.sin(x * 0.03 + t * 1.6 * (k > 1 ? 3 : 1)) * 1.6 + Math.sin(x * 0.011 - t * 0.9) * 1.4) * k; }
     function wetRange() {
       var s = surf(), a = null, b = null;
       for (var x = 0; x <= (c.dam > 0.5 ? DAM_X - 12 : W); x += 10) if (ground(x) > s + 30) { if (a === null) a = x; b = x; }
@@ -119,8 +119,68 @@
       });
     }
 
+    /* dam demolition: charges blink, then flash, fireball, flying concrete, smoke, spray and a draining lake */
+    var blast = null, chunks = [], flames = [], smoke = [];
+    function detonate() {
+      var i, bx = DAM_X + 14, top = yo + 160, sy = surf();
+      for (i = 0; i < 54; i++) { var hy = lerp(top, yo + 390, Math.random()), a = rr(-Math.PI * 0.95, -Math.PI * 0.05), sp = rr(180, 620); chunks.push({ x: bx + rr(-22, 30), y: hy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 120, rot: rr(0, TAU), vr: rr(-9, 9), s: rr(5, 19), sh: rnd(i) * 0.25, life: rr(2.4, 4.2), wet: false }); }
+      for (i = 0; i < 70; i++) { var a2 = rr(0, TAU), sp2 = rr(40, 420); flames.push({ x: bx, y: lerp(top + 30, yo + 330, Math.random()), vx: Math.cos(a2) * sp2, vy: Math.sin(a2) * sp2 - 90, r: rr(8, 30), life: rr(0.35, 1.1), max: 1.1 }); }
+      for (i = 0; i < 34; i++) smoke.push({ x: bx + rr(-60, 60), y: lerp(top, yo + 360, Math.random()), vx: rr(-34, 34), vy: rr(-95, -30), r: rr(18, 46), life: rr(2.5, 6), max: 6 });
+      for (i = 0; i < 90; i++) splashes.push({ x: bx - rr(0, 150), y: sy, vx: rr(-260, 120), vy: rr(-520, -120), life: rr(0.6, 1.6), r: rr(2, 5) });
+      for (i = 0; i < 4; i++) rings.push({ x: bx - 60 - i * 110, y: sy, r: 6 + i * 4, life: 1 + i * 0.15 });
+      fish.forEach(function (f) { f.flee = 2.5; if (f.k !== 'salmon' && f.k !== 'lamprey') f.dir = -1; });
+      c.dam = 0;
+    }
+    function updateBlast(dt) {
+      if (blast) {
+        var before = blast.t; blast.t += dt;
+        if (blast.t < 1.1) { c.dam = 1; c.level = RES_LEVEL; }
+        if (before < 1.1 && blast.t >= 1.1) detonate();
+        if (blast.t > 1.1 && blast.t < 4.5) { c.level += (targetLevel() - c.level) * (1 - Math.exp(-dt * 1.1)); if (Math.random() < dt * 30) splashes.push({ x: DAM_X - rr(0, 260), y: surf(), vx: rr(-80, 80), vy: rr(-200, -60), life: rr(0.4, 0.9), r: rr(1.5, 3.5) }); if (Math.random() < dt * 7) smoke.push({ x: DAM_X + rr(-40, 60), y: yo + rr(250, 380), vx: rr(-20, 20), vy: rr(-70, -30), r: rr(16, 34), life: rr(2, 4), max: 4 }); }
+        if (blast.t > 9) blast = null;
+      }
+      chunks.forEach(function (k) {
+        k.life -= dt; if (k.rest) return;
+        k.vy += 760 * dt; k.x += k.vx * dt; k.y += k.vy * dt; k.rot += k.vr * dt;
+        var gx = clamp(k.x, 0, W), gy = ground(gx), sy = surf();
+        if (!k.wet && k.y > sy && gy > sy + 6 && k.vy > 0) { k.wet = true; splash(k.x, sy, 7); rings.push({ x: k.x, y: sy, r: 3, life: 0.9 }); k.vx *= 0.3; k.vy *= 0.25; }
+        if (k.wet) { k.vx *= 1 - 3 * dt; k.vy = Math.min(k.vy, 90); }
+        if (k.y > gy - 2) { k.y = gy - 2; k.rest = true; k.life = Math.min(k.life, 1.6); }
+      });
+      chunks = chunks.filter(function (k) { return k.life > 0 && k.x > -80 && k.x < W + 80; });
+      flames.forEach(function (f) { f.life -= dt; f.x += f.vx * dt; f.y += f.vy * dt; f.vx *= 1 - 2.2 * dt; f.vy = f.vy * (1 - 2.2 * dt) - 60 * dt; f.r += 26 * dt; });
+      flames = flames.filter(function (f) { return f.life > 0; });
+      smoke.forEach(function (p) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r += 20 * dt; p.vy *= 1 - 0.5 * dt; });
+      smoke = smoke.filter(function (p) { return p.life > 0; });
+    }
+    function drawBlast() {
+      var i;
+      if (blast && blast.t < 1.1) { // blinking charges on the dam face
+        var on = Math.floor(blast.t * (4 + blast.t * 8)) % 2 === 0;
+        for (i = 0; i < 4; i++) { var cy = yo + 200 + i * 52, cx = DAM_X - 6 - i * 6; ctx.fillStyle = '#2a2a28'; ctx.fillRect(cx - 5, cy - 4, 10, 8); ctx.fillStyle = on ? '#ff3b2f' : '#5a1512'; ctx.beginPath(); ctx.arc(cx, cy, 3.4, 0, TAU); ctx.fill(); if (on) { ctx.fillStyle = 'rgba(255,60,40,.28)'; ctx.beginPath(); ctx.arc(cx, cy, 11, 0, TAU); ctx.fill(); } }
+      }
+      smoke.forEach(function (p) { var al = clamp(p.life / p.max * 1.6, 0, 0.62); ctx.fillStyle = 'rgba(74,70,66,' + al + ')'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(150,144,136,' + al * 0.6 + ')'; ctx.beginPath(); ctx.arc(p.x - p.r * 0.25, p.y - p.r * 0.25, p.r * 0.62, 0, TAU); ctx.fill(); });
+      chunks.forEach(function (k) {
+        ctx.save(); ctx.translate(k.x, k.y); ctx.rotate(k.rot); ctx.globalAlpha = clamp(k.life * 1.5, 0, 1);
+        var gcol = 128 + k.sh * 120 | 0; ctx.fillStyle = 'rgb(' + gcol + ',' + (gcol + 2) + ',' + (gcol + 5) + ')';
+        ctx.beginPath(); ctx.moveTo(-k.s, -k.s * 0.6); ctx.lineTo(k.s * 0.7, -k.s * 0.8); ctx.lineTo(k.s, k.s * 0.3); ctx.lineTo(-k.s * 0.2, k.s * 0.8); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.moveTo(-k.s, -k.s * 0.6); ctx.lineTo(-k.s * 0.2, k.s * 0.8); ctx.lineTo(k.s, k.s * 0.3); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      });
+      ctx.globalCompositeOperation = 'lighter';
+      flames.forEach(function (f) { var q = clamp(f.life / f.max, 0, 1), g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r); g.addColorStop(0, 'rgba(255,246,190,' + q + ')'); g.addColorStop(0.4, 'rgba(255,150,40,' + q * 0.85 + ')'); g.addColorStop(1, 'rgba(190,40,10,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, TAU); ctx.fill(); });
+      ctx.globalCompositeOperation = 'source-over';
+      if (blast && blast.t >= 1.1) {
+        var bt = blast.t - 1.1;
+        if (bt < 0.9) { ctx.strokeStyle = 'rgba(255,255,255,' + (0.8 - bt * 0.88) + ')'; ctx.lineWidth = 10 * (1 - bt); ctx.beginPath(); ctx.arc(DAM_X + 14, yo + 280, 30 + bt * 760, 0, TAU); ctx.stroke(); }
+        if (bt < 0.55) { ctx.fillStyle = 'rgba(255,250,230,' + (0.92 * (1 - bt / 0.55)) + ')'; ctx.fillRect(-50, -50, W + 100, H + 100); }
+      }
+    }
+    function shake() { if (!blast || blast.t < 1.1) return [0, 0]; var q = Math.max(0, 1 - (blast.t - 1.1) / 1.5); return [Math.sin(t * 71) * 20 * q * q, Math.cos(t * 83) * 15 * q * q]; }
+
     function event(name) {
       if (!v) return;
+      if (name === 'blast' && !v.lake) { blast = { t: 0 }; c.dam = 1; c.level = RES_LEVEL; camX = camTarget(); }
       if (name === 'fishkill') fish.forEach(function (f) { if (f.k === 'salmon' && Math.random() < 0.6) f.dead = 0.01; });
       if (name === 'act') for (var i = 0; i < 26; i++) splashes.push({ x: rr(0, W), y: rr(yo + 120, yo + 300), vx: rr(-10, 10), vy: rr(-40, -10), life: rr(0.6, 1.4), col: [240, 214, 120], r: rr(1.5, 3.2) });
     }
@@ -137,6 +197,7 @@
       var tg = { level: targetLevel(), A: v.A, turb: v.turb, pulse: v.pulse, riparian: v.riparian, flood: v.flood || 0, marsh: v.marsh || 0, invasive: v.invasive, insects: v.insects,
         dam: v.res ? 1 : 0, mud: v.drained ? 1 : 0, flow: v.slack ? 0.05 : 0.4 + 0.6 * clamp(v.flowRel, 0, 1) };
       NUM.forEach(function (k) { c[k] += (tg[k] - c[k]) * (k === 'level' || k === 'dam' ? eSlow : e); });
+      updateBlast(dt);
       var s = SEASON[v.season];
       skyC = [mix(skyC[0], s.sky[0], e * 0.6), mix(skyC[1], s.sky[1], e * 0.6)];
       grassC = mix(grassC, s.grass, e * 0.6); leafC = mix(leafC, s.leaf, e * 0.6); hillC = mix(hillC, s.hill, e * 0.6);
@@ -273,7 +334,8 @@
 
     function draw() {
       var i, x, sy = surf();
-      var sc = cw / viewW * dpr; ctx.setTransform(sc, 0, 0, sc, -camX * sc, 0);
+      var sc = cw / viewW * dpr, sh = shake(); ctx.setTransform(sc, 0, 0, sc, (-camX + sh[0]) * sc, sh[1] * sc);
+      if (sh[0] || sh[1]) { ctx.fillStyle = rgb(skyC[0]); ctx.fillRect(-60, -60, W + 120, H + 120); }
       var g = ctx.createLinearGradient(0, 0, 0, yo + 300); g.addColorStop(0, rgb(skyC[0])); g.addColorStop(1, rgb(skyC[1]));
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = 'rgba(255,238,170,' + (0.9 - snowK * 0.4) + ')'; ctx.beginPath(); ctx.arc(830, yo * 0.35 + 62, 30, 0, TAU); ctx.fill();
@@ -369,6 +431,7 @@
         ctx.fillStyle = '#f1ede4'; ctx.beginPath(); ctx.ellipse(osprey.x, osprey.y + 2, 7, 4, 0, 0, TAU); ctx.fill();
         if (osprey.fishHeld && (osprey.mode === 'rise' || osprey.mode === 'leave')) drawFish({ k: 'trout', s: 0.8, dir: osprey.face || 1, ph: t * 14, al: 1, dead: 0 }, osprey.x, osprey.y + 11, 0);
       }
+      drawBlast();
       ctx.fillStyle = 'rgba(255,255,255,.85)'; flakes.forEach(function (fl) { ctx.beginPath(); ctx.arc(fl.x, fl.y, 1.8, 0, TAU); ctx.fill(); });
     }
 
@@ -381,7 +444,7 @@
       if (H > 620) { H = 620; viewW = Math.max(600, H * asp); H = viewW / asp; }
       yo = H - H0; camX = camTarget();
     }
-    function camTarget() { return clamp((v && v.res ? 640 : 480) - viewW / 2, 0, W - viewW); }
+    function camTarget() { return clamp((v && (v.res || (blast && blast.t < 6)) ? 640 : 480) - viewW / 2, 0, W - viewW); }
     function frame(now) {
       if (!running) return;
       var dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
@@ -390,7 +453,7 @@
     }
     window.addEventListener('resize', resize);
     resize(); requestAnimationFrame(frame);
-    return { set: set, event: event, poke: poke, resize: resize, stop: function () { running = false; }, _debug: function () { return { fish: fish.length, trees: trees.filter(function (x) { return x.g > 0.5; }).length, osprey: osprey.mode, t: t }; } };
+    return { set: set, event: event, poke: poke, resize: resize, stop: function () { running = false; }, _debug: function () { return { fish: fish.length, trees: trees.filter(function (x) { return x.g > 0.5; }).length, osprey: osprey.mode, t: t, blast: blast ? blast.t : null, chunks: chunks.length }; } };
   }
   window.SimRiverScene = { create: create };
 })();

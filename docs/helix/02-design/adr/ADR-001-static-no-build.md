@@ -19,13 +19,17 @@ Technical Context and Success Criteria).
 
 ## Decision
 
-- Plain HTML, CSS and JavaScript. No framework, no bundler, no dependencies.
+- Plain HTML, CSS and JavaScript. No framework, no bundler, nothing to
+  install. One library is vendored in the repository: three.js r149
+  (`js/vendor/three.min.js`, MIT), added when the owner asked for a river view
+  that can be spun and seen from above.
 - Four scripts loaded in order: `js/engine.js` (rules; no DOM), `js/klamath.js`
-  (the river as data), `js/scene.js` (the animated river view; knows nothing
-  about the rules), `js/ui.js` (map, panels, clock and input). The first two also load
+  (the river as data), `js/scene3d.js` (the 3D river view; knows nothing about the rules) with
+  `js/scene.js` (a flat side view on a 2D canvas) used where WebGL is not
+  available, `js/ui.js` (map, panels, clock and input). The first two also load
   in Node, where `npm test` runs the acceptance tests against them.
 - The map is SVG, built once and updated in place, animated with CSS and SVG
-  motion. The river view is a canvas redrawn every frame from a plain view
+  motion. The river view is redrawn every frame from a plain view
   object the screen code derives from state; it eases towards new values, so
   a change in the simulation plays out visibly. The clock is a timer that
   calls the engine's `step`.

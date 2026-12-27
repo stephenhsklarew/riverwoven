@@ -19,7 +19,10 @@
     { id: 'hatchery', icon: '🐟', name: 'Hatchery' },
     { id: 'invasive', icon: '🎣', name: 'Non-natives' }
   ];
-  var scene = window.SimRiverScene.create($('scene'));
+  var scene = null;
+  if (window.SimRiverScene3D && window.SimRiverScene3D.ok()) { try { scene = window.SimRiverScene3D.create($('scene')); } catch (e) { scene = null; var fresh = $('scene').cloneNode(false); $('scene').parentNode.replaceChild(fresh, $('scene')); } }
+  if (!scene) scene = window.SimRiverScene.create($('scene')); // flat side view where 3D drawing is not available
+  document.body.classList.toggle('flat', !scene.is3d);
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function money(v) { return '$' + Math.floor(v) + 'M'; }
@@ -203,7 +206,6 @@
     $('reachName').textContent = n.name;
     $('reachCap').textContent = v.caption;
     Array.prototype.forEach.call(document.querySelectorAll('#viewtoggle button'), function (b) { b.setAttribute('aria-selected', String(b.dataset.view === G.view)); });
-    $('scenebox').classList.toggle('armed', G.tool !== 'inspect' && !old);
   }
 
   /* ---------- tools ---------- */
@@ -213,13 +215,15 @@
       return '<button class="tool' + (short ? ' short' : '') + '" data-tool="' + t.id + '" aria-pressed="' + (G.tool === t.id) + '"><span class="ic" aria-hidden="true">' + t.icon + '</span><span class="nm">' + t.name + '</span>' + (cost ? '<span class="ct">$' + cost + 'M</span>' : '<span class="ct">&nbsp;</span>') + '</button>';
     }).join('');
     var n = P.byId[G.sel], h;
-    if (G.tool === 'inspect') h = '<b>Pick a tool</b>, then click a reach on the map, or the river view, to use it. Reaches where it can be used light up.';
+    if (G.tool === 'inspect') h = '<b>Pick a tool</b>, then pick a reach on the map and press Apply. Reaches where the tool can be used light up.';
     else {
       var u = usable(G.tool, G.sel), a = u.ok[0] || u.list[0], t = TOOLS.filter(function (x) { return x.id === G.tool; })[0];
       h = '<b>' + t.icon + ' ' + (a ? esc(a.label.replace(/^Remove .*/, 'Remove dam')) : t.name) + '.</b> ' + (a ? esc(a.desc) : '') + ' ';
-      if (G.view === 'start') h += '<span class="no">Switch back to Now to act.</span>';
-      else if (u.ok.length) h += '<span class="yes">Click the river view to use it on ' + esc(n.name) + ', or click another lit-up reach.</span>';
-      else h += '<span class="no">' + esc(a ? 'Not on ' + n.name + ': ' + a.why : 'Nothing for this tool to do on ' + n.name + '.') + '</span>';
+      var cost = u.ok.length ? (G.tool === 'remove_dam' ? '' : ' · ' + money(u.ok[0].cost)) : '';
+      h += '<span class="applyrow"><button class="apply" data-apply' + (u.ok.length && !G.st.over ? '' : ' disabled') + '>Apply to ' + esc(n.name) + cost + '</button>';
+      if (u.ok.length) h += '<span class="yes">or pick another lit-up reach on the map.</span>';
+      else h += '<span class="no">' + esc(a ? a.why : 'Nothing for this tool to do here.') + ' Pick a lit-up reach on the map.</span>';
+      h += '</span>';
     }
     $('toolhint').innerHTML = h;
   }
@@ -232,7 +236,7 @@
   }
   function useTool(id) {
     if (G.tool === 'inspect' || G.st.over) return;
-    if (G.view === 'start') { G.view = 'now'; }
+    if (G.view === 'start') return;
     var u = usable(G.tool, id), n = P.byId[id];
     if (!u.ok.length) { toast(u.list[0] ? u.list[0].why : 'Nothing for this tool to do on ' + n.name + '.', 'warn'); return; }
     if (G.tool === 'remove_dam') {
@@ -325,11 +329,12 @@
 
   /* ---------- the clock ---------- */
   function tick() {
-    var ev = E.step(G.st, R), W = E.when(R, G.st.t), win = false;
+    var ev = E.step(G.st, R), W = E.when(R, G.st.t), win = false, boom = null;
     ev.forEach(function (x) {
       x.when = W.year; if (x.type === 'win') win = true;
       if (x.type !== 'end') { G.news.unshift(x); toast(x.text, x.type, x.node); }
       if (x.type === 'fishkill' && x.node === G.sel) scene.event('fishkill');
+      if (x.type === 'dam' && x.node && !boom) boom = x.node;
     });
     G.news = G.news.slice(0, 40);
     if (W.season === 0) {
@@ -337,7 +342,12 @@
       if (G.yearSnap) { G.report = E.report(R, G.yearSnap, now, 5); G.report.span = 'in ' + (W.year - 1); }
       G.yearSnap = now;
     }
-    save(); render();
+    // a dam coming out is the big moment: go and watch it
+    var jump = boom && (boom !== G.sel || G.view !== 'now');
+    if (boom) { G.sel = boom; G.view = 'now'; if (G.speed > 1) setSpeed(1); }
+    save(); render(jump);
+    if (boom) { if (window.matchMedia('(max-width: 899px)').matches) $('scenebox').scrollIntoView({ block: 'start' });
+      scene.event('blast'); $('scenebox').classList.remove('boom'); void $('scenebox').offsetWidth; $('scenebox').classList.add('boom'); }
     if (win || G.st.over) { setSpeed(0); showSummary(); }
   }
   var lastT = 0;
@@ -359,7 +369,7 @@
     modal('<h2>Restore the Klamath</h2>' +
       '<p>It is the summer of 2000. Four hydroelectric dams block the river, Upper Klamath Lake turns green every summer, and salmon have not been above Iron Gate since 1962.</p>' +
       '<p>You have ' + R.years + ' years and a budget. Bring back the river\'s <b>natural form</b>, its <b>water quality</b> and its <b>native community</b>.</p>' +
-      '<ol><li><b>Pick a reach</b> on the map. The big view shows that stretch of river, alive: its water, its banks and what swims in it.</li><li><b>Pick a tool</b> from the toolbar, then click a lit-up reach, or the river view, to use it.</li><li><b>Let time run.</b> Pause or change speed at any moment. News pops up as things happen, and each winter you get a report on what changed and why.</li></ol>' +
+      '<ol><li><b>Pick a reach</b> on the map. The big view shows that stretch of river, alive: its water, its banks and what swims in it.</li><li><b>Pick a tool</b> from the toolbar, pick a lit-up reach, and press Apply. Drag the river view to spin it, or look at it from above.</li><li><b>Let time run.</b> Pause or change speed at any moment. News pops up as things happen, and each winter you get a report on what changed and why.</li></ol>' +
       '<p class="note">Water flows downhill: what you fix upstream reaches everything below it. And nothing is instant. Trees take years to give shade, and fish return over generations.</p>' +
       '<div class="btns"><button data-close>Start</button></div>');
   }
@@ -402,10 +412,12 @@
 
   /* ---------- input ---------- */
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],#menuBtn,#scene');
+    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],#menuBtn,#scene');
     if (!t) return;
     if (t.id === 'menuBtn') return showMenu();
-    if (t.id === 'scene') { var r = t.getBoundingClientRect(); scene.poke(ev.clientX - r.left, ev.clientY - r.top); return useTool(G.sel); }
+    if (t.id === 'scene') { var r = t.getBoundingClientRect(); if (!(scene.dragged && scene.dragged())) scene.poke(ev.clientX - r.left, ev.clientY - r.top); return; }
+    if (t.dataset.apply !== undefined) return useTool(G.sel);
+    if (t.dataset.cam) { if (scene.camera) scene.camera(t.dataset.cam); return; }
     if (t.dataset.close !== undefined) return closeModal();
     if (t.dataset.open) {
       var o = t.dataset.open;
@@ -423,7 +435,6 @@
     if (t.dataset.node) {
       var same = G.sel === t.dataset.node, look = t.dataset.look !== undefined || t.classList.contains('toast');
       G.sel = t.dataset.node; G.view = 'now'; save(); render(!same);
-      if (G.tool !== 'inspect' && !look) useTool(G.sel);
       if (window.matchMedia('(max-width: 899px)').matches && !t.closest('#mapbox')) $('scenebox').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
