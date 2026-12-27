@@ -23,6 +23,8 @@ Technical Context and Success Criteria).
   install. One library is vendored in the repository: three.js r149
   (`js/vendor/three.min.js`, MIT), added when the owner asked for a river view
   that can be spun and seen from above.
+- `js/monitor.js` (what the player has measured; no DOM, tested in Node) and
+  `js/field.js` (fieldwork scenes on a 2D canvas) sit beside the scripts below.
 - Four scripts loaded in order: `js/engine.js` (rules; no DOM), `js/klamath.js`
   (the river as data), `js/scene3d.js` (the 3D river view; knows nothing about the rules) with
   `js/scene.js` (a flat side view on a 2D canvas) used where WebGL is not

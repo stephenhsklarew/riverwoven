@@ -2,9 +2,9 @@
    view in scene.js; this file wires them to the page. */
 (function () {
   'use strict';
-  var E = window.SimRiver, R = window.SimRiverKlamath, P = E.prepare(R);
+  var E = window.SimRiver, M = window.SimRiverMonitor, R = window.SimRiverKlamath, P = E.prepare(R);
   var SAVE_KEY = 'simriver.' + R.id + '.v1';
-  var G = { st: null, sel: 'irongate', news: [], report: null, view: 'now', tool: 'inspect', speed: 0, acc: 0, yearSnap: null, startOnClose: false };
+  var G = { st: null, sel: 'irongate', news: [], report: null, view: 'now', tool: 'inspect', mode: 'restore', method: null, speed: 0, acc: 0, yearSnap: null, startOnClose: false };
   var $ = function (id) { return document.getElementById(id); };
   var PILLARS = [['form', 'Natural form'], ['water', 'Water quality'], ['life', 'Native community']];
   var DUR = [Infinity, 6, 2.2, 0.7]; // seconds per season at each speed
@@ -26,6 +26,7 @@
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function money(v) { return '$' + Math.floor(v) + 'M'; }
+  function small(v) { return v < 0.95 ? '$' + Math.round(v * 1000) + 'k' : '$' + (Math.round(v * 10) / 10).toFixed(1) + 'M'; }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function mix(c1, c2, t) { return [0, 1, 2].map(function (i) { return Math.round(lerp(c1[i], c2[i], t)); }); }
   function rgb(c) { return 'rgb(' + c.join(',') + ')'; }
@@ -36,7 +37,7 @@
 
   /* ---------- explanations (PRD FR-23) ---------- */
   var INFO = {
-    budget: ['Budget', 'Money for restoration, in millions of dollars. You start with ' + money(R.startBudget) + ' and receive ' + money(R.annualBudget) + ' every winter. What you do not spend carries over, so you can save for a dam.'],
+    budget: ['Two budgets', 'Projects: you start with ' + money(R.startBudget) + ' and receive ' + money(R.annualBudget) + ' every winter. What you do not spend carries over, so you can save for a dam. Monitoring: ' + small(M.yearly(R)) + ' a year, kept separate. Running programs are paid from it each winter, and whatever is left at the end of the year is lost.'],
     form: ['Natural form', 'How close the river is to the shape and behaviour it had before it was re-engineered: open to fish from the ocean, flowing and not impounded, rising and falling with the seasons, moving its sand and gravel, and connected to its floodplain and marshes.'],
     water: ['Water quality', 'Scored on the worst conditions of the past year, because that is what living things have to survive: the warmest water, the lowest oxygen, the heaviest algae and the muddiest flow.'],
     life: ['Native community', 'How much of what belongs here is here: native fish, native plants, aquatic insects and wildlife, each compared with what this reach would naturally hold. Non-native species and hatchery fish count against it.'],
@@ -74,14 +75,15 @@
   function load() {
     try {
       var s = JSON.parse(localStorage.getItem(SAVE_KEY));
-      if (s && s.st && s.st.v === 1 && s.st.river === R.id) { G.st = s.st; G.sel = s.sel || G.sel; G.news = s.news || []; return true; }
+      if (s && s.st && s.st.v === 1 && s.st.river === R.id) { G.st = s.st; G.sel = s.sel || G.sel; G.news = s.news || []; M.ensure(G.st, R); return true; }
     } catch (e) { /* no save */ }
     return false;
   }
   function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st: G.st, sel: G.sel, news: G.news.slice(0, 40) })); } catch (e) { /* storage full or blocked */ } }
   function newGame() {
     G.st = E.newGame(R, (Date.now() ^ (Math.random() * 1e9)) >>> 0);
-    G.news = []; G.report = null; G.view = 'now'; G.sel = 'irongate'; G.tool = 'inspect'; G.speed = 0; G.acc = 0;
+    M.ensure(G.st, R);
+    G.news = []; G.report = null; G.view = 'now'; G.sel = 'irongate'; G.tool = 'inspect'; G.mode = 'restore'; G.method = null; G.speed = 0; G.acc = 0; closeField();
     G.yearSnap = E.snapshot(G.st, R);
     save(); render(true);
   }
@@ -97,14 +99,17 @@
     $('when').textContent = W.seasonName + ' ' + W.year;
     $('yeartype').textContent = G.st.over ? 'Game over' : yt === 'normal' ? '' : E.YEAR_TYPES[yt].label.replace(/^an? /, '');
     $('yeartype').className = 'yt ' + yt;
-    $('budget').textContent = money(G.st.budget);
+    $('budget').textContent = money(G.st.budget); $('monbudget').textContent = small(G.st.mon.budget);
     $('scores').innerHTML = PILLARS.map(function (p) {
-      var v = sc.basin[p[0]], t = R.targets[p[0]];
-      return '<button class="score" data-info="' + p[0] + '"><span class="k">' + p[1] + '</span>' +
-        '<span class="bar"><i style="width:' + v.toFixed(1) + '%;background:' + health(v) + '"></i><em style="left:' + t + '%" title="Target ' + t + '"></em></span>' +
-        '<b>' + Math.round(v) + '</b><span class="tg' + (v >= t ? ' met' : '') + '">' + (v >= t ? 'target met' : 'target ' + t) + '</span></button>';
+      var q = sc.basin[p[0]], v = q.v, t = R.targets[p[0]], lo = Math.round(q.lo), hi = Math.round(q.hi), st = q.lo >= t ? 'target met' : q.hi >= t ? 'maybe met, target ' + t : 'target ' + t;
+      return '<button class="score" data-info="' + p[0] + '"><span class="k">' + p[1] + '</span>' + range(q, t) +
+        '<b>' + (hi - lo < 2 ? Math.round(v) : lo + '–' + hi) + '</b><span class="tg' + (q.lo >= t ? ' met' : '') + '">' + st + '</span></button>';
     }).join('');
     renderSpeed();
+  }
+  // a likely range: solid up to the low end, hatched to the high end
+  function range(q, t) {
+    return '<span class="bar"><i style="width:' + q.lo.toFixed(1) + '%;background:' + health(q.v) + '"></i><i class="maybe" style="left:' + q.lo.toFixed(1) + '%;width:' + (q.hi - q.lo).toFixed(1) + '%;color:' + health(q.v) + '"></i>' + (t ? '<em style="left:' + t + '%" title="Target ' + t + '"></em>' : '') + '</span>';
   }
   function renderSpeed() {
     Array.prototype.forEach.call(document.querySelectorAll('#timebar [data-speed]'), function (b) {
@@ -149,21 +154,27 @@
     R.nodes.forEach(function (n) {
       h += '<text class="lbl" data-lbl="' + n.id + '" x="' + n.label[0] + '" y="' + n.label[1] + '" text-anchor="' + (n.label[2] || 'start') + '">' + esc(n.name.replace(' and Klamath Project', '').replace(' and wetlands', '').replace(' and estuary', '')) + '</text>';
     });
+    R.nodes.forEach(function (n) { // how many monitoring programs run here
+      var c = n.lake ? [n.lake[0], n.lake[1]] : n.path[Math.floor((n.path.length - 1) / 2)], d = n.lake ? c : n.path[Math.floor((n.path.length - 1) / 2) + 1], x = (c[0] + d[0]) / 2, y = (c[1] + d[1]) / 2;
+      h += '<g class="eye" data-eye="' + n.id + '" transform="translate(' + x + ' ' + y + ')"><circle r="12"/><text y="5" text-anchor="middle"></text></g>';
+    });
     $('map').innerHTML = h;
     $('chips').innerHTML = P.order.map(function (id) { return '<button role="listitem" class="chip" data-node="' + id + '"><i></i>' + esc(P.byId[id].name) + '</button>'; }).join('');
   }
   function renderMap(sc) {
-    var armed = G.tool !== 'inspect';
+    var mon = G.mode === 'monitor' && G.method, armed = mon || (G.mode === 'restore' && G.tool !== 'inspect');
     $('mapbox').classList.toggle('armed', armed);
     R.nodes.forEach(function (n) {
       var g = $('map').querySelector('g.node[data-node="' + n.id + '"]'), s = sc.nodes[n.id], x = G.st.nodes[n.id], col = health(s.overall);
-      var can = armed && usable(G.tool, n.id).ok.length > 0;
+      var can = armed && (mon ? !M.find(G.st, n.id, G.method) : usable(G.tool, n.id).ok.length > 0);
       g.setAttribute('class', 'node' + (n.id === G.sel ? ' sel' : '') + (armed ? (can ? ' can' : ' cant') : '') + (E.slack(G.st, R, n.id) ? ' still' : '') + (x.w.pulse > 0.15 ? ' muddy' : ''));
       g.setAttribute('aria-label', n.name + ', health ' + Math.round(s.overall));
       var f = g.querySelector('.fillc'), r = g.querySelector('.strokec');
       if (f) f.setAttribute('fill', col); if (r) r.setAttribute('stroke', col);
       var sea = ['chinook', 'coho', 'steelhead', 'lamprey'].filter(function (sp) { return n.species.indexOf(sp) >= 0; });
-      var mean = sea.length ? sea.reduce(function (a, sp) { return a + (x.pop[sp] || 0); }, 0) / sea.length : 0;
+      var mean = sea.length ? sea.reduce(function (a, sp) { return a + known(n.id, sp); }, 0) / sea.length : 0;
+      var eye = $('map').querySelector('[data-eye="' + n.id + '"]'), np = G.st.mon.programs.filter(function (p) { return p.node === n.id; }).length;
+      eye.style.display = np ? '' : 'none'; eye.querySelector('text').textContent = np;
       Array.prototype.forEach.call(g.querySelectorAll('.mfish'), function (c, i) { c.style.display = mean > [0.02, 0.2, 0.45][i] ? '' : 'none'; });
       $('map').querySelector('[data-lbl="' + n.id + '"]').setAttribute('class', 'lbl' + (n.id === G.sel ? ' sel' : ''));
       var chip = $('chips').querySelector('[data-node="' + n.id + '"]');
@@ -177,18 +188,22 @@
     });
   }
 
+  /* What the player knows about a species: nothing until something finds it. */
+  function known(id, sp, first) { var o = G.st.mon.obs[id], p = (first ? o.first.pop : o.pop)[sp]; return p ? p.v : 0; }
+
   /* ---------- the river view ---------- */
   function viewOf(n, st, mode) {
     var x = st.nodes[n.id], w = x.w, a = E.annual(x, n), res = E.reservoir(st, R, n.id), lake = n.type === 'lake';
     var sea = ['chinook', 'coho', 'steelhead'].filter(function (sp) { return n.species.indexOf(sp) >= 0; });
-    var salmon = sea.length ? sea.reduce(function (s, sp) { return s + (x.pop[sp] || 0); }, 0) / sea.length : 0;
+    var salmon = sea.length ? sea.reduce(function (s, sp) { return s + known(n.id, sp, mode === 'start'); }, 0) / sea.length : 0;
     var dam = n.dams.filter(function (d) { return d.reservoir && !st.dams[d.id]; })[0];
     var view = {
       key: n.id + ':' + mode, seedN: R.nodes.indexOf(n) * 13, lake: lake, res: res, drained: !!x.drained, slack: !!(lake || res),
       flowRel: w.flowRel, A: w.A, turb: E.clamp((w.Tb - 0.2) / 0.8), pulse: E.clamp(w.pulse), riparian: x.riparian, ripT: x.ripT,
-      flood: x.flood, marsh: x.marsh, invasive: x.invasive, salmon: salmon, lamprey: x.pop.lamprey || 0, trout: x.pop.redband || 0, sucker: x.pop.sucker || 0,
+      flood: x.flood, marsh: x.marsh, invasive: x.invasive, salmon: salmon, lamprey: known(n.id, 'lamprey', mode === 'start'), trout: known(n.id, 'redband', mode === 'start'), sucker: known(n.id, 'sucker', mode === 'start'),
       insects: x.insects, wild: x.wild, season: mode === 'start' ? (R.startSeason || 0) : E.when(R, G.st.t).season
     };
+    var looked = Object.keys(mode === 'start' ? G.st.mon.obs[n.id].first.pop : G.st.mon.obs[n.id].pop).length > 0;
     var what = lake ? 'A shallow natural lake' : res ? 'Reservoir behind ' + dam.name : x.drained ? 'The river back in its old channel, crossing the drained reservoir bed' : 'Free-flowing river';
     var notes = [];
     if (w.pulse > 0.15) notes.push('brown with released mud');
@@ -196,7 +211,8 @@
     else if (w.A > 0.3) notes.push('green with algae');
     if (!lake && !res && w.flowRel < 0.55) notes.push('running low');
     if (x.drained && x.riparian < 0.4) notes.push('bare mud on the old lake bed');
-    if (a.DOmin < 3) notes.push('too little oxygen for most fish');
+    var ox = G.st.mon.obs[n.id].gauges.DO; if (mode !== 'start' && ox && ox.v < 3.5) notes.push('too little oxygen for most fish');
+    if (!looked) notes.push('no one has looked for fish here yet');
     view.caption = what + (notes.length ? ': ' + notes.join(', ') : '') + '.';
     return view;
   }
@@ -209,23 +225,115 @@
   }
 
   /* ---------- tools ---------- */
+  var NOPE = { remove_dam: 'There is no dam on this reach.', env_flow: 'No water is taken out of this reach.', floodplain: 'This reach has no floodplain to reconnect.', marsh: 'There is no fringe marsh here to restore.', runoff: 'Little farm runoff enters here.', hatchery: 'Salmon do not belong in this reach.', plant: 'Nothing to plant here.', invasive: 'Few non-native species here.' };
+  /* Why a tool cannot be used on the selected reach. poor: only the money is missing. */
+  function blocked(type) {
+    if (type === 'inspect') return null;
+    var u = usable(type, G.sel); if (u.ok.length) return null;
+    var a = u.list.filter(function (x) { return x.dam && !x.done; })[0] || u.list[0], why = a ? a.why : NOPE[type];
+    if (type === 'remove_dam' && !a && P.byId[G.sel].dams.length) why = 'The dam here is staying: it controls the lake and irrigation supply.';
+    return { why: why, poor: /^Costs/.test(why) };
+  }
+  function toolButton(attr, id, t, cost, on, cls, tip) {
+    return '<button class="tool ' + cls + '" ' + attr + '="' + id + '" aria-pressed="' + on + '"' + (cls.indexOf('xed') >= 0 ? ' aria-disabled="true"' : '') + (tip ? ' data-tip="' + esc(tip) + '" aria-label="' + esc(t.name + '. ' + tip) + '"' : '') + '><span class="ic" aria-hidden="true">' + t.icon + '</span><span class="nm">' + t.name + '</span><span class="ct">' + (cost || '&nbsp;') + '</span></button>';
+  }
   function renderTools() {
+    var n = P.byId[G.sel], h, mon = G.mode === 'monitor';
+    Array.prototype.forEach.call(document.querySelectorAll('#modes [data-mode]'), function (b) { b.setAttribute('aria-selected', String(b.dataset.mode === G.mode)); });
+    if (mon) {
+      $('tools').innerHTML = Object.keys(M.METHODS).map(function (id) { var t = M.METHODS[id], run = M.find(G.st, G.sel, id); return toolButton('data-method', id, t, run ? 'running' : small(t.vol || t.pro) + (t.vol ? '+' : '') + '/yr', G.method === id, run ? 'running' : '', ''); }).join('');
+      $('toolhint').innerHTML = monitorHint(n); return;
+    }
     $('tools').innerHTML = TOOLS.map(function (t) {
-      var cost = t.cost || (E.ACTIONS[t.id] && E.ACTIONS[t.id].cost), short = E.ACTIONS[t.id] && cost && !t.cost && cost > G.st.budget;
-      return '<button class="tool' + (short ? ' short' : '') + '" data-tool="' + t.id + '" aria-pressed="' + (G.tool === t.id) + '"><span class="ic" aria-hidden="true">' + t.icon + '</span><span class="nm">' + t.name + '</span>' + (cost ? '<span class="ct">$' + cost + 'M</span>' : '<span class="ct">&nbsp;</span>') + '</button>';
+      var cost = t.cost || (E.ACTIONS[t.id] && E.ACTIONS[t.id].cost), no = blocked(t.id);
+      return toolButton('data-tool', t.id, t, cost ? '$' + cost + 'M' : '', G.tool === t.id, no ? (no.poor ? 'short' : 'xed') : '', no ? no.why : '');
     }).join('');
-    var n = P.byId[G.sel], h;
-    if (G.tool === 'inspect') h = '<b>Pick a tool</b>, then pick a reach on the map and press Apply. Reaches where the tool can be used light up.';
+    if (G.tool === 'inspect') h = '<b>Pick a tool</b> to use on ' + esc(n.name) + '. Crossed-out tools cannot be used here: point at one to see why.';
     else {
       var u = usable(G.tool, G.sel), a = u.ok[0] || u.list[0], t = TOOLS.filter(function (x) { return x.id === G.tool; })[0];
       h = '<b>' + t.icon + ' ' + (a ? esc(a.label.replace(/^Remove .*/, 'Remove dam')) : t.name) + '.</b> ' + (a ? esc(a.desc) : '') + ' ';
-      var cost = u.ok.length ? (G.tool === 'remove_dam' ? '' : ' · ' + money(u.ok[0].cost)) : '';
-      h += '<span class="applyrow"><button class="apply" data-apply' + (u.ok.length && !G.st.over ? '' : ' disabled') + '>Apply to ' + esc(n.name) + cost + '</button>';
+      var c = u.ok.length ? (G.tool === 'remove_dam' ? '' : ' · ' + money(u.ok[0].cost)) : '';
+      h += '<span class="applyrow"><button class="apply" data-apply' + (u.ok.length && !G.st.over ? '' : ' disabled') + '>Apply to ' + esc(n.name) + c + '</button>';
       if (u.ok.length) h += '<span class="yes">or pick another lit-up reach on the map.</span>';
-      else h += '<span class="no">' + esc(a ? a.why : 'Nothing for this tool to do here.') + ' Pick a lit-up reach on the map.</span>';
+      else h += '<span class="no">' + esc((blocked(G.tool) || {}).why || '') + '</span>';
       h += '</span>';
     }
     $('toolhint').innerHTML = h;
+  }
+
+  /* ---------- monitoring ---------- */
+  function ago(t) { var y = Math.round((G.st.t - t) / 4 * 2) / 2; return y < 0.5 ? (G.st.t === t ? 'now' : 'last season') : y < 1 ? 'half a year ago' : Math.floor(y) + (Math.floor(y) === 1 ? ' year ago' : ' years ago'); }
+  function spark(p) {
+    var a = p.trend; if (a.length < 2) return '<span class="spark none">first reading</span>';
+    var lo = Math.min.apply(null, a.map(function (d) { return d[1]; })), hi = Math.max.apply(null, a.map(function (d) { return d[1]; })), t0 = a[0][0], t1 = a[a.length - 1][0];
+    if (hi - lo < 0.02) { hi += 0.05; lo -= 0.05; }
+    var pt = function (d) { return ((d[0] - t0) / (t1 - t0) * 76 + 2).toFixed(1) + ' ' + (20 - (d[1] - lo) / (hi - lo) * 16).toFixed(1); };
+    return '<svg class="spark" viewBox="0 0 80 24" aria-label="Trend since the first reading"><path d="M' + a.map(pt).join(' L') + '"/><circle cx="' + pt(a[a.length - 1]).split(' ')[0] + '" cy="' + pt(a[a.length - 1]).split(' ')[1] + '" r="2.6"/></svg>';
+  }
+  function progRow(p, withNode) {
+    return '<li><span class="ic">' + M.METHODS[p.method].icon + '</span><span class="pt"><b>' + M.METHODS[p.method].name + (withNode ? ', <button class="link" data-node="' + p.node + '" data-look>' + esc(P.byId[p.node].name) + '</button>' : '') + '</b><small>' + (p.crew === 'vol' ? 'Volunteers' : 'Professionals') + ', ' + small(p.cost) + ' a year. ' + esc(p.last.seasonName + ' ' + p.last.year + ': ' + p.last.headline) + '</small></span>' + spark(p) + '<span class="pb"><button data-watch="' + p.id + '">Watch</button><button class="alt" data-stop="' + p.id + '">Stop</button></span></li>';
+  }
+  function monitorHint(n) {
+    var h = '', all = G.st.mon.programs, id = G.method;
+    if (!id) h = '<b>Pick something to measure</b> on ' + esc(n.name) + '. It starts with a reading straight away, then repeats by itself every year. Measure <b>before</b> you change the river, or you cannot show what the change did.';
+    else {
+      var m = M.METHODS[id], run = M.find(G.st, n.id, id);
+      h = '<b>' + m.icon + ' ' + m.name + '.</b> ' + esc(m.desc) + ' ' + (m.season === null ? 'Reports every season.' : 'Goes out every ' + E.SEASONS[m.season].toLowerCase() + '.');
+      if (run) h += '<ul class="progs">' + progRow(run) + '</ul>';
+      else {
+        h += '<span class="crews">';
+        ['pro', 'vol'].forEach(function (c) {
+          var k = M.cost(id, c), can = M.canStart(G.st, R, n.id, id, c), err = M.ERR[id] && M.ERR[id][c];
+          if (c === 'vol' && k === null) { h += '<span class="crew off"><b>Volunteers</b><small>' + (id === 'fish' ? 'Handling protected fish needs a licensed crew.' : 'Setting up a gauge needs a hydrologist.') + '</small></span>'; return; }
+          h += '<button class="crew" data-start="' + c + '"' + (can.ok ? '' : ' disabled') + '><b>' + (c === 'pro' ? '🧑‍🔬 Professional crew' : '🧑‍🤝‍🧑 Citizen scientists') + '</b><span>' + small(k) + ' a year</span><small>' + (can.ok ? (id === 'edna' ? (c === 'pro' ? 'Finds even rare fish' : 'Can miss rare fish') : 'Accurate to about ±' + Math.round(err * 100) + ' points') + (c === 'vol' ? '. More people, cheaper, a little less accurate' : '') : esc(can.why)) + '</small></button>';
+        });
+        h += '</span>';
+      }
+    }
+    var others = all.filter(function (p) { return !(id && p.node === n.id && p.method === id); });
+    if (others.length) h += '<h4>Running programs</h4><ul class="progs">' + others.map(function (p) { return progRow(p, true); }).join('') + '</ul>';
+    return h;
+  }
+  function startProgram(crew) {
+    var r = M.start(G.st, R, G.sel, G.method, crew);
+    if (!r.ok) return toast(r.why, 'warn');
+    G.view = 'now';
+    file(r.result, true); save(); render(); showField(r.result, false);
+  }
+  function file(res, quiet) { // put a result in the news
+    var m = M.METHODS[res.method], text = m.name + ' in ' + res.nodeName + ': ' + res.headline + '.';
+    G.news.unshift({ type: 'mon', node: res.node, when: res.year, text: text, watch: res.id });
+    res.found.forEach(function (sp) { if (!E.SPECIES[sp]) return; var above = E.SPECIES[sp].sea && G.st.blocked[res.node]; var s = 'First ' + E.SPECIES[sp].name + ' found in ' + res.nodeName + (above ? ', above where a dam stood!' : '.'); G.news.unshift({ type: 'return', node: res.node, when: res.year, text: s }); if (above) toast(s, 'return', res.node); });
+    if (!quiet) toast(m.icon + ' ' + text, 'mon', res.node);
+  }
+
+  /* The fieldwork window. Full size it holds the clock; small it plays in the corner. */
+  var field = null, fieldRes = null;
+  function fieldView(res) { var x = G.st.nodes[res.node], w = x.w; return { riparian: x.riparian, A: w.A, turb: E.clamp((w.Tb - 0.2) / 0.8 + w.pulse) }; }
+  function showField(res, mini) {
+    if (!field) field = window.SimRiverField.create($('fieldCanvas'));
+    var m = M.METHODS[res.method]; fieldRes = res;
+    $('field').hidden = false; $('field').className = mini ? 'mini' : ''; $('fieldResult').hidden = true; $('fieldSkip').hidden = mini; G.holding = !mini;
+    $('fieldTitle').textContent = m.name + ', ' + res.nodeName + ', ' + res.seasonName.toLowerCase() + ' ' + res.year;
+    field.play(res, { mini: mini, view: fieldView(res), onPhase: function (s) { $('fieldStep').textContent = (res.crew === 'vol' ? 'Citizen scientists: ' : '') + s; }, onDone: function () { if (mini) closeField(); else fieldDone(res); } });
+    if (!mini && window.matchMedia('(max-width: 899px)').matches) $('scenebox').scrollIntoView({ block: 'start' });
+  }
+  function closeField() { if (field) field.stop(); fieldRes = null; G.holding = false; $('field').hidden = true; $('fieldResult').hidden = true; }
+  function meter(v, e, words) { var lo = E.clamp(v - e) * 100, hi = E.clamp(v + e) * 100; return '<div class="meter"><span class="track"><i class="band" style="left:' + lo + '%;width:' + (hi - lo) + '%"></i><i class="pin" style="left:' + E.clamp(v) * 100 + '%"></i></span><span class="ends"><span>' + words[0] + '</span><span>' + words[1] + '</span></span></div>'; }
+  function fieldDone(res) {
+    var h = '', m = M.METHODS[res.method], p = G.st.mon.programs.filter(function (q) { return q.id === res.id; })[0], vol = res.crew === 'vol';
+    if (res.method === 'macro') {
+      var g = { clean: 0, mid: 0, poor: 0 }; Object.keys(res.counts).forEach(function (k) { var t = M.TAXA[k].tol; g[t <= 4 ? 'clean' : t <= 6 ? 'mid' : 'poor'] += res.counts[k]; });
+      h = '<h3>Stream health: ' + Math.round(res.value * 100) + ' out of 100, ' + M.grade(res.value) + '</h3>' + meter(res.value, res.err, ['poor', 'excellent']) +
+        '<p>Of ' + res.sample.length + ' animals, <b class="c1">' + g.clean + ' need clean water</b>, <b class="c2">' + g.mid + ' cope with some pollution</b> and <b class="c3">' + g.poor + ' tolerate poor water</b>. ' + (g.clean > g.poor ? 'Sensitive insects can only live here if the water has been good for months.' : 'When worms and midges outnumber mayflies and stoneflies, something is wrong with the water or the river bed.') + '</p>' +
+        (vol ? '<p class="note">About 1 in 7 may be put in the wrong group, so read this as somewhere in the shaded band.</p>' : '');
+    } else if (res.method === 'fish') h = '<h3>' + res.total + ' native fish</h3><p>' + res.species.map(function (s) { return esc(s.name) + ': <b>' + s.n + '</b>'; }).join('. ') + '.</p><p class="note">A net catches a share of what is there. None caught does not always mean none present.</p>';
+    else if (res.method === 'edna') h = '<h3>' + res.headline + '</h3><p>' + res.species.map(function (s) { return esc(s.name) + ': <b class="' + (s.hit ? 'c1' : '') + '">' + (s.hit ? 'detected' : 'not detected') + '</b>'; }).join('. ') + '.</p><p class="note">eDNA says who is here, not how many. ' + (vol ? 'Volunteer samples can miss rare fish.' : '') + '</p>';
+    else if (res.method === 'chem') h = '<h3>Oxygen ' + res.chem.DO.toFixed(1) + ' mg/L</h3><p>' + (res.chem.DO < 3.5 ? 'Too little for salmon to survive.' : res.chem.DO < 6 ? 'Stressful for salmon.' : 'Enough for salmon.') + ' ' + (res.chem.N > 0.3 ? 'Nutrients are high, which feeds algae.' : 'Nutrients are not excessive.') + ' ' + (res.chem.A > 0.6 ? 'Algae are at bloom level.' : '') + '</p>' + (vol ? '<p class="note">Test kits are coarser than a lab.</p>' : '');
+    else if (res.method === 'temp') h = '<h3>Averaged ' + res.T.toFixed(1) + ' °C (' + Math.round(res.T * 1.8 + 32) + ' °F)</h3><p>' + (res.T > res.limit ? 'Above the ' + res.limit.toFixed(0) + ' °C where salmon here begin to suffer.' : 'Below the ' + res.limit.toFixed(0) + ' °C where salmon here begin to suffer.') + ' Summer is the test: that is when the river is lowest and hottest.</p>';
+    else h = '<h3>' + Math.round(res.flowRel * 100) + '% of natural flow</h3><p>' + (res.flowRel < 0.6 ? 'Much of the river is missing. Shallow water warms fast and crowds fish.' : 'Compared with an average year for this season with nothing taken out.') + '</p>';
+    if (p && p.trend.length > 1) h += '<p class="trend">Since the first reading ' + spark(p) + '</p>'; else if (res.first) h += '<p class="note">This is your baseline. It will be measured again every ' + (m.season === null ? 'season' : E.SEASONS[m.season].toLowerCase()) + '.</p>';
+    $('fieldSkip').hidden = true; $('fieldStep').textContent = 'Result'; $('fieldResult').innerHTML = h + '<div class="btns"><button data-fieldclose>Back to the river</button></div>'; $('fieldResult').hidden = false;
   }
   function toast(text, type, node) {
     var d = document.createElement(node ? 'button' : 'div');
@@ -253,6 +361,7 @@
     if (!r.ok) { toast(r.why, 'warn'); return; }
     var n = P.byId[G.sel], W = E.when(R, G.st.t), label = E.ACTIONS[type].label;
     if (type === 'remove_dam') label = 'Removal of ' + n.dams.filter(function (d) { return d.id === dam; })[0].name + ' ordered' + (timing === 'now' ? ', starting now' : ' for next winter');
+    if (type === 'hatchery') M.noteRelease(G.st, R, G.sel);
     var text = label + (type === 'remove_dam' ? '.' : ' in ' + n.name + '.');
     G.news.unshift({ type: 'act', node: G.sel, when: W.year, text: text });
     toast(text + '  −' + money(r.cost), 'act');
@@ -270,31 +379,37 @@
   function bar(v, color) { return '<span class="bar"><i style="width:' + (E.clamp(v) * 100).toFixed(0) + '%;background:' + (color || health(v * 100)) + '"></i></span>'; }
 
   function renderDetail(sc) {
-    var n = P.byId[G.sel], old = G.view === 'start', st = old ? startSt() : G.st, x = st.nodes[n.id], w = x.w;
-    var s = old ? E.nodeScore(st, R, n.id) : sc.nodes[n.id], h = '';
-    h += '<p class="blurb">' + esc(n.blurb) + (old ? ' <b>Showing ' + R.startYear + '.</b>' : '') + '</p>';
+    var n = P.byId[G.sel], old = G.view === 'start', st = old ? startSt() : G.st, x = st.nodes[n.id];
+    var s = old ? G.st.mon.est0.nodes[n.id] : sc.nodes[n.id], obs = G.st.mon.obs[n.id], src = old ? obs.first : obs, h = '';
+    h += '<p class="blurb">' + esc(n.blurb) + (old ? ' <b>Showing ' + R.startYear + ', from the review done then and your first readings.</b>' : '') + '</p>';
     h += '<div class="pillars">';
     PILLARS.forEach(function (p) {
-      var worst = s.lost.filter(function (l) { return l.pillar === p[0] && l.lost >= 2; }).sort(function (a, b) { return b.lost - a.lost; }).slice(0, 2);
-      h += '<div class="pillar"><button class="phead" data-info="' + p[0] + '"><span class="k">' + p[1] + '</span>' + bar(s[p[0]] / 100) + '<b>' + Math.round(s[p[0]]) + '</b></button>';
-      h += '<p class="hold">' + (worst.length ? 'Held down by ' + worst.map(function (l) { return '<button class="link" data-info="' + l.part + '">' + l.name.toLowerCase() + '</button> <span class="pts">&minus;' + Math.round(l.lost) + '</span>'; }).join(' and ') : 'Nothing is holding this down.') + '</p></div>';
+      var q = s[p[0]], worst = s.lost.filter(function (l) { return l.pillar === p[0] && l.lost >= 2; }).sort(function (a, b) { return b.lost - a.lost; }).slice(0, 2), sure = Math.round(q.hi) - Math.round(q.lo) < 2;
+      h += '<div class="pillar"><button class="phead" data-info="' + p[0] + '"><span class="k">' + p[1] + '</span>' + range(q) + '<b>' + (sure ? Math.round(q.v) : Math.round(q.lo) + '–' + Math.round(q.hi)) + '</b></button>';
+      h += '<p class="hold">' + (worst.length ? 'Held down by ' + worst.map(function (l) { return '<button class="link" data-info="' + l.part + '">' + l.name.toLowerCase() + '</button> <span class="pts">&minus;' + Math.round(l.lost) + '</span>' + (l.src === 'review' ? ' <span class="guess">rough guess</span>' : ''); }).join(' and ') : 'Nothing is holding this down.') + '</p></div>';
     });
     h += '</div>';
-    var tGood = 1 - E.clamp((w.T - n.tNat - SEASON_OFF[w.season] - 1) / 6);
-    h += '<h3>The water this ' + E.SEASONS[w.season].toLowerCase() + '</h3><div class="gauges">' +
-      gauge('gT', 'Temperature', w.T.toFixed(1) + ' °C', Math.round(w.T * 9 / 5 + 32) + ' °F', tGood) +
-      gauge('gDO', 'Oxygen', w.DO.toFixed(1), 'mg/L', E.clamp((w.DO - 3) / 5)) +
-      gauge('gN', 'Nutrients', word(w.N, [[0.12, 'Low'], [0.3, 'Moderate'], [0.6, 'High'], [9, 'Very high']]), 'phosphorus', 1 - E.clamp((w.N - 0.1) / 0.6)) +
-      gauge('gA', 'Algae', word(w.A, [[0.1, 'Little'], [0.3, 'Some'], [0.6, 'Heavy'], [9, 'Bloom']]), w.A > 0.6 ? 'may be toxic' : 'in the water', 1 - E.clamp(w.A / 0.7)) +
-      gauge('gTb', 'Clarity', word(w.Tb, [[0.3, 'Clear'], [0.55, 'Cloudy'], [9, 'Muddy']]), w.pulse > 0.15 ? 'sediment pulse' : 'suspended mud', 1 - E.clamp((w.Tb - 0.3) / 0.6)) +
-      gauge('gQ', 'Flow', Math.round(w.flowRel * 100) + '%', 'of natural', E.clamp((w.flowRel - 0.3) / 0.6)) + '</div>';
+    var GV = function (key, info, label, method, f) {
+      var r = src.gauges[key]; if (!r) return '<button class="gauge unk" data-measure="' + method + '"><span class="k">' + label + '</span><b>?</b><span class="s">Not measured</span></button>';
+      var a = f(r.v, E.when(R, r.t).season), old2 = !old && G.st.t - r.t > 1; return '<button class="gauge' + (old2 ? ' stale' : '') + '" data-info="' + info + '"><span class="k">' + label + '</span><b>' + a[0] + '</b><span class="s"><i class="dot" style="background:' + health(a[2] * 100) + '"></i>' + (old2 ? ago(r.t) : a[1]) + '</span></button>';
+    };
+    h += '<h3>' + (old ? 'First readings' : 'Latest readings') + '</h3><div class="gauges">' +
+      GV('T', 'gT', 'Temperature', 'temp', function (v, ss) { return [v.toFixed(1) + ' °C', Math.round(v * 9 / 5 + 32) + ' °F', 1 - E.clamp((v - n.tNat - SEASON_OFF[ss] - 1) / 6)]; }) +
+      GV('DO', 'gDO', 'Oxygen', 'chem', function (v) { return [v.toFixed(1), 'mg/L', E.clamp((v - 3) / 5)]; }) +
+      GV('N', 'gN', 'Nutrients', 'chem', function (v) { return [word(v, [[0.12, 'Low'], [0.3, 'Moderate'], [0.6, 'High'], [9, 'Very high']]), 'phosphorus', 1 - E.clamp((v - 0.1) / 0.6)]; }) +
+      GV('A', 'gA', 'Algae', 'chem', function (v) { return [word(v, [[0.1, 'Little'], [0.3, 'Some'], [0.6, 'Heavy'], [9, 'Bloom']]), v > 0.6 ? 'may be toxic' : 'in the water', 1 - E.clamp(v / 0.7)]; }) +
+      GV('Tb', 'gTb', 'Clarity', 'chem', function (v) { return [word(v, [[0.3, 'Clear'], [0.55, 'Cloudy'], [9, 'Muddy']]), 'suspended mud', 1 - E.clamp((v - 0.3) / 0.6)]; }) +
+      GV('Q', 'gQ', 'Flow', 'flow', function (v) { return [Math.round(v * 100) + '%', 'of natural', E.clamp((v - 0.3) / 0.6)]; }) + '</div>';
     h += '<h3>Who lives here</h3><ul class="species">';
     n.species.forEach(function (sp) {
-      var p = x.pop[sp] || 0, acc = E.SPECIES[sp].sea && E.access(st, R, n.id) === 0;
-      h += '<li><button class="link" data-info="' + sp + '">' + esc(E.SPECIES[sp].name) + '</button>' + bar(p / 0.85) + '<span class="st">' + (acc ? 'blocked by dams' : popWord(p)) + '</span></li>';
+      var p = src.pop[sp], acc = E.SPECIES[sp].sea && E.access(st, R, n.id) === 0, nm = '<li><button class="link" data-info="' + sp + '">' + esc(E.SPECIES[sp].name) + '</button>';
+      if (acc) h += nm + bar(0) + '<span class="st">blocked by dams</span></li>';
+      else if (!p) h += nm + '<span class="bar unk"></span><span class="st"><button class="link" data-measure="edna">not surveyed</button></span></li>';
+      else h += nm + (p.how === 'count' ? bar(p.v / 0.85) : '<span class="bar unk"></span>') + '<span class="st">' + (p.how === 'count' ? (p.v > 0 ? popWord(p.v) : 'none caught') : p.how === 'released' ? 'released' : p.v > 0 ? 'present' : 'not detected') + (!old && G.st.t - p.t > 4 ? ', ' + ago(p.t) : '') + '</span></li>';
     });
-    h += '<li><button class="link" data-info="plants">Native plants</button>' + bar(s.parts.plants) + '<span class="st">' + word(s.parts.plants, [[0.25, 'sparse'], [0.55, 'patchy'], [0.8, 'growing in'], [9, 'established']]) + '</span></li>';
-    h += '<li><button class="link" data-info="insects">Aquatic insects</button>' + bar(x.insects) + '<span class="st">' + word(x.insects, [[0.2, 'few'], [0.5, 'some'], [0.75, 'plenty'], [9, 'abundant']]) + '</span></li>';
+    h += '<li><button class="link" data-info="plants">Native plants</button>' + bar(s.parts.plants.v) + '<span class="st">' + word(s.parts.plants.v, [[0.25, 'sparse'], [0.55, 'patchy'], [0.8, 'growing in'], [9, 'established']]) + '</span></li>';
+    var ins = s.parts.insects;
+    h += '<li><button class="link" data-info="insects">Aquatic insects</button>' + (ins.src === 'review' ? '<span class="bar unk"></span><span class="st"><button class="link" data-measure="macro">not surveyed</button></span>' : bar(ins.v) + '<span class="st">' + word(ins.v, [[0.2, 'few'], [0.5, 'some'], [0.75, 'plenty'], [9, 'abundant']]) + '</span>') + '</li>';
     h += '<li><button class="link" data-info="wildlife">Beaver, otter, osprey</button>' + bar(x.wild) + '<span class="st">' + word(x.wild, [[0.2, 'rare'], [0.5, 'occasional'], [0.75, 'regular'], [9, 'at home']]) + '</span></li>';
     h += '<li class="bad"><button class="link" data-info="invasive">Non-native species</button>' + bar(x.invasive, '#b79a1e') + '<span class="st">' + word(x.invasive, [[0.12, 'few'], [0.3, 'present'], [0.55, 'widespread'], [9, 'dominant']]) + '</span></li>';
     h += '</ul>';
@@ -306,13 +421,17 @@
   /* ---------- news ---------- */
   function renderNews() {
     var h = '';
-    if (G.report && G.report.items.length) {
+    if (G.report && (G.report.items.length || G.report.unseen || G.report.noBase)) {
       h += '<div class="report"><h3>What changed ' + esc(G.report.span) + '</h3><ul>';
       G.report.items.forEach(function (i) {
         var up = i.delta > 0;
-        h += '<li class="' + (up ? 'up' : 'down') + '"><button data-node="' + i.node + '" data-look><span class="d">' + (up ? '+' : '&minus;') + Math.abs(Math.round(i.delta)) + '</span><span class="t"><b>' + esc(i.nodeName) + '</b> ' + i.pillarName.toLowerCase() + ', ' + i.partName.toLowerCase() + '. ' + esc(i.reason) + '</span></button></li>';
+        h += '<li class="' + (up ? 'up' : 'down') + '"><button data-node="' + i.node + '" data-look><span class="d">' + (up ? '+' : '&minus;') + Math.abs(Math.round(i.delta)) + '</span><span class="t"><b>' + esc(i.nodeName) + '</b> ' + i.pillarName.toLowerCase() + ', ' + i.partName.toLowerCase() + '. ' + esc(i.reason) + (i.compared ? ' <em>Compared with untouched ' + esc(i.compared) + '.</em>' : '') + ' <span class="ev ' + (i.unsure ? 'unsure' : i.evidence) + '">' + (i.unsure ? 'cause unclear' : i.evidence === 'seen' ? 'seen from the bank' : 'measured') + '</span></span></button></li>';
       });
-      h += '</ul></div>';
+      h += '</ul>';
+      if (!G.report.items.length) h += '<p class="note">Nothing you could see or had measured changed much.</p>';
+      if (G.report.noBase) h += '<p class="note">' + G.report.noBase + ' more ' + (G.report.noBase === 1 ? 'reading has' : 'readings have') + ' no earlier one to compare with. Next year you will be able to say.</p>';
+      if (G.report.unseen) h += '<p class="note"><b>' + G.report.unseen + ' other ' + (G.report.unseen === 1 ? 'change' : 'changes') + '</b> happened in the basin that nobody was measuring.</p>';
+      h += '</div>';
     }
     if (G.news.length) {
       h += '<div class="events"><h3>River news</h3><ul>';
@@ -323,23 +442,29 @@
   }
 
   function render(snap) {
-    var sc = E.score(G.st, R);
+    var sc = M.estimate(G.st, R);
     renderTop(sc); renderMap(sc); renderScene(snap); renderTools(); renderDetail(sc); renderNews();
   }
 
   /* ---------- the clock ---------- */
   function tick() {
     var ev = E.step(G.st, R), W = E.when(R, G.st.t), win = false, boom = null;
+    ev = ev.filter(function (x) { return x.type !== 'return' && x.type !== 'lost'; }); // found out by monitoring, not by magic
+    var got = M.step(G.st, R);
     ev.forEach(function (x) {
       x.when = W.year; if (x.type === 'win') win = true;
       if (x.type !== 'end') { G.news.unshift(x); toast(x.text, x.type, x.node); }
       if (x.type === 'fishkill' && x.node === G.sel) scene.event('fishkill');
       if (x.type === 'dam' && x.node && !boom) boom = x.node;
     });
+    if (got.reviewed) { var rv = 'The five-year basin review is out: rough estimates for every reach.'; G.news.unshift({ type: 'mon', when: W.year, text: rv }); toast(rv, 'mon'); }
+    // surveys are news each time; instruments only once a year, in summer
+    var shown = got.results.filter(function (r) { return M.METHODS[r.method].season !== null || r.season === 2; }), mini = null;
+    shown.forEach(function (r) { file(r, shown.length > 3); if (r.node === G.sel || !mini) mini = r; });
     G.news = G.news.slice(0, 40);
     if (W.season === 0) {
       var now = E.snapshot(G.st, R);
-      if (G.yearSnap) { G.report = E.report(R, G.yearSnap, now, 5); G.report.span = 'in ' + (W.year - 1); }
+      if (G.yearSnap) { G.report = M.report(G.st, R, G.yearSnap, now, 5); G.report.span = 'in ' + (W.year - 1); }
       G.yearSnap = now;
     }
     // a dam coming out is the big moment: go and watch it
@@ -348,12 +473,13 @@
     save(); render(jump);
     if (boom) { if (window.matchMedia('(max-width: 899px)').matches) $('scenebox').scrollIntoView({ block: 'start' });
       scene.event('blast'); $('scenebox').classList.remove('boom'); void $('scenebox').offsetWidth; $('scenebox').classList.add('boom'); }
-    if (win || G.st.over) { setSpeed(0); showSummary(); }
+    if (mini && !boom && !win && !G.st.over && G.speed === 1 && $('field').hidden) showField(mini, true);
+    if (win || G.st.over) { closeField(); setSpeed(0); showSummary(); }
   }
   var lastT = 0;
   function loop(now) {
     var dt = Math.min(0.1, (now - lastT) / 1000 || 0); lastT = now;
-    if (G.st && G.speed && $('modal').hidden && !document.hidden && !G.st.over) {
+    if (G.st && G.speed && !G.holding && $('modal').hidden && !document.hidden && !G.st.over) {
       G.acc += dt;
       if (G.acc >= DUR[G.speed]) { G.acc = 0; tick(); }
     }
@@ -368,8 +494,8 @@
   function showIntro() {
     modal('<h2>Restore the Klamath</h2>' +
       '<p>It is the summer of 2000. Four hydroelectric dams block the river, Upper Klamath Lake turns green every summer, and salmon have not been above Iron Gate since 1962.</p>' +
-      '<p>You have ' + R.years + ' years and a budget. Bring back the river\'s <b>natural form</b>, its <b>water quality</b> and its <b>native community</b>.</p>' +
-      '<ol><li><b>Pick a reach</b> on the map. The big view shows that stretch of river, alive: its water, its banks and what swims in it.</li><li><b>Pick a tool</b> from the toolbar, pick a lit-up reach, and press Apply. Drag the river view to spin it, or look at it from above.</li><li><b>Let time run.</b> Pause or change speed at any moment. News pops up as things happen, and each winter you get a report on what changed and why.</li></ol>' +
+      '<p>You have ' + R.years + ' years. Bring back the river\'s <b>natural form</b>, its <b>water quality</b> and its <b>native community</b>.</p>' +
+      '<ol><li><b>Pick a reach</b> on the map. Drag the river view to spin it, or look from above.</li><li><b>Monitor.</b> You can see mud, algae and trees from the bank, but not the oxygen or who swims below. Send a crew to find out. Each program has its own yearly cost, repeats by itself, and is paid from a separate monitoring budget.</li><li><b>Restore.</b> Pick a tool and press Apply. Measure first, so you can show what your work did.</li><li><b>Let time run.</b> Scores are shown as a likely range that narrows as you measure more. Each winter you get a report on what the evidence shows.</li></ol>' +
       '<p class="note">Water flows downhill: what you fix upstream reaches everything below it. And nothing is instant. Trees take years to give shade, and fish return over generations.</p>' +
       '<div class="btns"><button data-close>Start</button></div>');
   }
@@ -388,18 +514,21 @@
     modal('<h2>Start a new game?</h2><p>Your current river will be lost.</p><div class="btns"><button data-open="newyes">Start over</button><button class="alt" data-close>Keep playing</button></div>');
   }
   function showSummary() {
-    var st = G.st, sc = E.score(st, R).basin, c = E.contributions(st, R), W = E.when(R, st.t), h = '';
+    var st = G.st, end = st.over || st.won, sc = E.score(st, R).basin, est = M.estimate(st, R).basin, c = end ? E.contributions(st, R) : null, W = E.when(R, st.t), h = '';
     h += '<h2>' + (st.won ? 'The Klamath is restored' : st.over ? 'The game is over' : 'Progress so far') + '</h2>';
     if (st.won) h += '<p>All three targets were met in <b>' + st.wonAt + '</b>, ' + (st.wonAt - R.startYear) + ' years in.' + (st.over ? '' : ' You can keep playing to ' + (R.startYear + R.years) + '.') + '</p>';
     else if (st.over) h += '<p>It is ' + W.year + ' and the river did not reach all three targets. Look at which score fell short, and what was holding it down.</p>';
     h += '<table class="sum"><tr><th></th><th>' + R.startYear + '</th><th>' + W.year + '</th><th>Target</th></tr>';
     PILLARS.forEach(function (p) {
-      var a = st.start.basin[p[0]], b = sc[p[0]], t = R.targets[p[0]];
+      var q = est[p[0]], a = end ? st.start.basin[p[0]] : st.mon.est0.basin[p[0]].v, b = end ? sc[p[0]] : q.v, t = R.targets[p[0]];
+      if (!end) { h += '<tr><td>' + p[1] + '</td><td>about ' + Math.round(a) + '</td><td><b style="color:' + health(b) + '">' + Math.round(q.lo) + '–' + Math.round(q.hi) + '</b></td><td>' + t + '</td></tr>'; return; }
       h += '<tr><td>' + p[1] + '</td><td>' + Math.round(a) + '</td><td><b style="color:' + health(b) + '">' + Math.round(b) + '</b></td><td class="' + (b >= t ? 'met' : '') + '">' + t + (b >= t ? ' ✓' : '') + '</td></tr>';
     });
     h += '</table>';
-    h += '<p>Overall health went from <b>' + Math.round(c.start) + '</b> to <b>' + Math.round(c.now) + '</b>. Left alone, the river would be at <b>' + Math.round(c.nothing) + '</b>: the climate is warming and nothing gets better by itself.</p>';
-    if (st.log.length) {
+    if (!end) h += '<p>These are estimates from what you have measured and the five-year reviews. The true scores are revealed when the river is restored or time runs out.</p>';
+    else h += '<p class="note">An independent panel surveyed every reach. These are the true scores; you had them at ' + PILLARS.map(function (p) { return Math.round(est[p[0]].lo) + '–' + Math.round(est[p[0]].hi); }).join(', ') + '.</p>';
+    if (end) h += '<p>Overall health went from <b>' + Math.round(c.start) + '</b> to <b>' + Math.round(c.now) + '</b>. Left alone, the river would be at <b>' + Math.round(c.nothing) + '</b>: the climate is warming and nothing gets better by itself.</p>';
+    if (end && st.log.length) {
       h += '<h3>What your actions added</h3><ul class="contrib">';
       c.groups.forEach(function (g) {
         h += '<li><span>' + g.name + '</span>' + bar(Math.max(0, g.points) / 25, '#1f7a70') + '<b>' + (g.used ? (g.points >= 0 ? '+' : '&minus;') + Math.abs(g.points).toFixed(1) : 'not used') + '</b></li>';
@@ -412,7 +541,7 @@
 
   /* ---------- input ---------- */
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],#menuBtn,#scene');
+    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],#menuBtn,#scene');
     if (!t) return;
     if (t.id === 'menuBtn') return showMenu();
     if (t.id === 'scene') { var r = t.getBoundingClientRect(); if (!(scene.dragged && scene.dragged())) scene.poke(ev.clientX - r.left, ev.clientY - r.top); return; }
@@ -429,24 +558,43 @@
     }
     if (t.dataset.info) return showInfo(t.dataset.info);
     if (t.dataset.speed) return setSpeed(+t.dataset.speed);
+    if (t.dataset.mode) { G.mode = t.dataset.mode; return render(); }
+    if (t.dataset.method) { G.method = G.method === t.dataset.method ? null : t.dataset.method; return render(); }
+    if (t.dataset.measure) { G.mode = 'monitor'; G.method = t.dataset.measure; G.view = 'now'; render(); return $('tools').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    if (t.dataset.start) return startProgram(t.dataset.start);
+    if (t.dataset.watch) { var pr = G.st.mon.programs.filter(function (p) { return p.id === +t.dataset.watch; })[0]; if (pr) { G.sel = pr.node; G.view = 'now'; render(); showField(pr.last, false); } return; }
+    if (t.dataset.stop) { M.stop(G.st, +t.dataset.stop); save(); return render(); }
+    if (t.dataset.fieldskip !== undefined) return field.skip();
+    if (t.dataset.fieldclose !== undefined) return closeField();
+    if (t.dataset.tool && t.getAttribute('aria-disabled')) { if (!window.matchMedia('(hover: hover)').matches) toast(t.dataset.tip, 'warn'); return; }
     if (t.dataset.tool) { G.tool = G.tool === t.dataset.tool ? 'inspect' : t.dataset.tool; return render(); }
     if (t.dataset.view) { G.view = t.dataset.view; return render(true); }
     if (t.dataset.act) { closeModal(); return doAct(t.dataset.act, t.dataset.dam, t.dataset.timing); }
     if (t.dataset.node) {
       var same = G.sel === t.dataset.node, look = t.dataset.look !== undefined || t.classList.contains('toast');
-      G.sel = t.dataset.node; G.view = 'now'; save(); render(!same);
+      G.sel = t.dataset.node; G.view = 'now'; if (!same && fieldRes) closeField(); var no = blocked(G.tool); if (no && !no.poor) G.tool = 'inspect'; save(); render(!same);
       if (window.matchMedia('(max-width: 899px)').matches && !t.closest('#mapbox')) $('scenebox').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape') { if (!$('modal').hidden) closeModal(); else if (G.tool !== 'inspect') { G.tool = 'inspect'; render(); } }
+    if (ev.key === 'Escape') { if (!$('modal').hidden) closeModal(); else if (!$('field').hidden) closeField(); else if (G.tool !== 'inspect') { G.tool = 'inspect'; render(); } }
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('g.node')) { ev.preventDefault(); ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); return; }
     if (ev.key === ' ' && $('modal').hidden && (ev.target === document.body || ev.target.id === 'scene' || (ev.target.closest && ev.target.closest('#timebar')))) { ev.preventDefault(); setSpeed(G.speed ? 0 : (G.lastSpeed || 1)); }
     if ($('modal').hidden && ['1', '2', '3'].indexOf(ev.key) >= 0 && ev.target === document.body) setSpeed(+ev.key);
   });
 
+  // tooltips for tools that cannot be used here
+  function tipFor(el) {
+    var t = el && el.closest && el.closest('[data-tip]'), b = $('tip'); if (!t) { b.hidden = true; return; }
+    b.textContent = t.dataset.tip; b.hidden = false; var r = t.getBoundingClientRect(), w = b.offsetWidth;
+    b.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px'; b.style.top = (r.top - b.offsetHeight - 8) + 'px';
+  }
+  document.addEventListener('mouseover', function (e) { tipFor(e.target); });
+  document.addEventListener('focusin', function (e) { tipFor(e.target); });
+  document.addEventListener('scroll', function () { $('tip').hidden = true; }, true);
+
   buildMap();
   if (load()) { G.yearSnap = E.snapshot(G.st, R); render(true); } else { newGame(); G.startOnClose = true; showIntro(); }
   requestAnimationFrame(loop);
-  window.simRiverDebug = { G: G, tick: tick, scene: scene, setSpeed: setSpeed };
+  window.simRiverDebug = { G: G, tick: tick, scene: scene, setSpeed: setSpeed, field: function () { return field; } };
 })();

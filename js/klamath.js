@@ -159,6 +159,7 @@
     years: 40,
     startBudget: 160,
     annualBudget: 55,
+    monitoringBudget: 4,
     targets: { form: 78, water: 88, life: 60 },
     warmingPerYear: 0.02,
     nodes: nodes,

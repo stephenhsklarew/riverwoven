@@ -26,7 +26,7 @@
     <span id="yeartype"></span>
     <span class="seasontrack"><i id="seasonbar"></i></span>
   </div>
-  <button class="stat" id="budgetBtn" data-info="budget"><span class="k">Budget</span><b id="budget"></b></button>
+  <button class="stat" id="budgetBtn" data-info="budget"><span class="k">Projects</span><b id="budget"></b><span class="k">Monitoring</span><b id="monbudget"></b></button>
   <div id="scores" aria-label="River health"></div>
   <button id="menuBtn" class="ghost" aria-label="Menu">Menu</button>
 </header>
@@ -39,9 +39,16 @@
       <div class="seg" id="viewtoggle" role="tablist"><button role="tab" data-view="now">Now</button><button role="tab" data-view="start">In 2000</button></div>
       <div id="cams" role="group" aria-label="Camera"><span class="spin">Drag to spin</span><button data-cam="side">Side</button><button data-cam="angle">Angle</button><button data-cam="above">Above</button></div>
       <div id="toasts" aria-live="polite"></div>
+      <div id="field" hidden>
+        <canvas id="fieldCanvas" aria-label="Fieldwork"></canvas>
+        <div class="fieldtop"><b id="fieldTitle"></b><span id="fieldStep" aria-live="polite"></span></div>
+        <button id="fieldSkip" data-fieldskip>Skip to result</button>
+        <div id="fieldResult" hidden></div>
+      </div>
     </div>
-    <div id="tools" role="toolbar" aria-label="Restoration tools"></div>
-    <p id="toolhint"></p>
+    <div class="seg" id="modes" role="tablist"><button role="tab" data-mode="restore">Restore</button><button role="tab" data-mode="monitor">Monitor</button></div>
+    <div id="tools" role="toolbar" aria-label="Tools"></div>
+    <div id="toolhint"></div>
   </section>
   <section id="side">
     <div id="mapbox"><svg id="map" viewBox="0 -12 1080 712" role="group" aria-label="Map of the Klamath basin"></svg>
@@ -60,6 +67,7 @@
   <button data-speed="3" aria-label="Fastest" title="Fastest (3)">▶▶▶</button>
 </nav>
 
+<div id="tip" role="tooltip" hidden></div>
 <div id="modal" hidden><div class="scrim" data-close></div><div class="card" role="dialog" aria-modal="true"><div id="modalBody"></div></div></div>
 <p class="foot">Numbers are illustrative: directions and delays follow the real Klamath, sizes are approximate. <button class="link" data-open="real">How real is this?</button></p>
 
@@ -68,6 +76,8 @@
 <script src="js/vendor/three.min.js"></script>
 <script src="js/scene.js"></script>
 <script src="js/scene3d.js"></script>
+<script src="js/monitor.js"></script>
+<script src="js/field.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>
