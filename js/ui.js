@@ -1,12 +1,25 @@
-/* simRiver screen. All game rules live in engine.js; this file only draws
-   state and passes the player's choices to the engine. */
+/* simRiver screen. All game rules live in engine.js and the animated river
+   view in scene.js; this file wires them to the page. */
 (function () {
   'use strict';
   var E = window.SimRiver, R = window.SimRiverKlamath, P = E.prepare(R);
   var SAVE_KEY = 'simriver.' + R.id + '.v1';
-  var G = { st: null, sel: 'irongate', news: [], report: null, view: 'now' };
+  var G = { st: null, sel: 'irongate', news: [], report: null, view: 'now', tool: 'inspect', speed: 0, acc: 0, yearSnap: null, startOnClose: false };
   var $ = function (id) { return document.getElementById(id); };
   var PILLARS = [['form', 'Natural form'], ['water', 'Water quality'], ['life', 'Native community']];
+  var DUR = [Infinity, 6, 2.2, 0.7]; // seconds per season at each speed
+  var TOOLS = [
+    { id: 'inspect', icon: '🔍', name: 'Look' },
+    { id: 'remove_dam', icon: '⛏️', name: 'Remove dam', cost: '40–150' },
+    { id: 'env_flow', icon: '💧', name: 'Return water' },
+    { id: 'plant', icon: '🌳', name: 'Plant banks' },
+    { id: 'floodplain', icon: '🏞️', name: 'Floodplain' },
+    { id: 'marsh', icon: '🌾', name: 'Marsh' },
+    { id: 'runoff', icon: '🚜', name: 'Farm runoff' },
+    { id: 'hatchery', icon: '🐟', name: 'Hatchery' },
+    { id: 'invasive', icon: '🎣', name: 'Non-natives' }
+  ];
+  var scene = window.SimRiverScene.create($('scene'));
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function money(v) { return '$' + Math.floor(v) + 'M'; }
@@ -17,7 +30,6 @@
     var lo = [163, 67, 47], mid = [216, 178, 74], hi = [31, 122, 112], t = E.clamp(v / 100);
     return rgb(t < 0.5 ? mix(lo, mid, t * 2) : mix(mid, hi, (t - 0.5) * 2));
   }
-  function rnd(i) { var x = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); }
 
   /* ---------- explanations (PRD FR-23) ---------- */
   var INFO = {
@@ -66,12 +78,17 @@
   function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st: G.st, sel: G.sel, news: G.news.slice(0, 40) })); } catch (e) { /* storage full or blocked */ } }
   function newGame() {
     G.st = E.newGame(R, (Date.now() ^ (Math.random() * 1e9)) >>> 0);
-    G.news = []; G.report = null; G.view = 'now'; G.sel = 'irongate';
-    save(); render();
+    G.news = []; G.report = null; G.view = 'now'; G.sel = 'irongate'; G.tool = 'inspect'; G.speed = 0; G.acc = 0;
+    G.yearSnap = E.snapshot(G.st, R);
+    save(); render(true);
   }
   function startSt() { return { dams: {}, nodes: G.st.start.nodes, seed: G.st.seed, t: 0 }; }
+  function usable(type, id) {
+    var list = E.actionsFor(G.st, R, id).filter(function (a) { return a.type === type; });
+    return { list: list, ok: list.filter(function (a) { return a.enabled; }) };
+  }
 
-  /* ---------- top bar ---------- */
+  /* ---------- top bar and clock ---------- */
   function renderTop(sc) {
     var W = E.when(R, G.st.t), yt = E.yearType(R, G.st.seed, W.year);
     $('when').textContent = W.seasonName + ' ' + W.year;
@@ -84,30 +101,37 @@
         '<span class="bar"><i style="width:' + v.toFixed(1) + '%;background:' + health(v) + '"></i><em style="left:' + t + '%" title="Target ' + t + '"></em></span>' +
         '<b>' + Math.round(v) + '</b><span class="tg' + (v >= t ? ' met' : '') + '">' + (v >= t ? 'target met' : 'target ' + t) + '</span></button>';
     }).join('');
-    Array.prototype.forEach.call(document.querySelectorAll('#advance button'), function (b) { b.disabled = G.st.over; });
+    renderSpeed();
   }
+  function renderSpeed() {
+    Array.prototype.forEach.call(document.querySelectorAll('#timebar [data-speed]'), function (b) {
+      b.setAttribute('aria-pressed', String(+b.dataset.speed === G.speed)); b.disabled = G.st.over;
+    });
+  }
+  function setSpeed(s) { if (G.st.over) s = 0; G.speed = s; if (s) G.lastSpeed = s; if (!s) G.acc = 0; renderSpeed(); }
 
-  /* ---------- map ---------- */
+  /* ---------- map: built once, then updated in place ---------- */
   function pathD(pts) { return pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0] + ' ' + p[1]; }).join(' '); }
-  function renderMap(sc) {
+  function buildMap() {
     var m = R.map, h = '';
     h += '<rect x="0" y="-12" width="1080" height="712" class="land"/>';
     h += '<path class="sea" d="M0 -12 L60 -12 ' + m.coast.map(function (p) { return 'L' + p[0] + ' ' + p[1]; }).join(' ') + ' L0 700 Z"/>';
     h += '<line class="stateline" x1="60" x2="1080" y1="' + m.stateLine + '" y2="' + m.stateLine + '"/>';
     m.places.forEach(function (p) { h += '<text class="place ' + p.cls + '" x="' + p.x + '" y="' + p.y + '">' + p.name + '</text>'; });
-    var order = R.nodes.slice().sort(function (a, b) { return (a.id === G.sel) - (b.id === G.sel); });
-    order.forEach(function (n) {
-      var s = sc.nodes[n.id], x = G.st.nodes[n.id], d = pathD(n.path), sel = n.id === G.sel, wide = n.type === 'main' ? 15 : n.type === 'lake' ? 12 : 9;
-      h += '<g class="node' + (sel ? ' sel' : '') + '" data-node="' + n.id + '" tabindex="0" role="button" aria-label="' + esc(n.name) + ', health ' + Math.round(s.overall) + '">';
-      if (sel) h += '<path class="halo" d="' + d + '" stroke-width="' + (wide + 14) + '"/>';
+    R.nodes.forEach(function (n, ni) {
+      var d = pathD(n.path), wide = n.type === 'main' ? 15 : n.type === 'lake' ? 12 : 9;
+      h += '<g class="node" data-node="' + n.id + '" tabindex="0" role="button">';
       if (n.lake) {
-        if (sel) h += '<ellipse class="halo" cx="' + n.lake[0] + '" cy="' + n.lake[1] + '" rx="' + (n.lake[2] + 7) + '" ry="' + (n.lake[3] + 7) + '" stroke-width="2"/>';
-        h += '<ellipse cx="' + n.lake[0] + '" cy="' + n.lake[1] + '" rx="' + n.lake[2] + '" ry="' + n.lake[3] + '" fill="' + health(s.overall) + '" class="lakefill"/>';
+        h += '<ellipse class="halo" cx="' + n.lake[0] + '" cy="' + n.lake[1] + '" rx="' + (n.lake[2] + 8) + '" ry="' + (n.lake[3] + 8) + '" stroke-width="3"/>';
+        h += '<ellipse class="lakefill fillc" cx="' + n.lake[0] + '" cy="' + n.lake[1] + '" rx="' + n.lake[2] + '" ry="' + n.lake[3] + '"/>';
       } else {
+        h += '<path class="halo" d="' + d + '" stroke-width="' + (wide + 14) + '"/>';
         h += '<path class="edge" d="' + d + '" stroke-width="' + (wide + 4) + '"/>';
-        h += '<path class="riv" d="' + d + '" stroke="' + health(s.overall) + '" stroke-width="' + wide + '"/>';
-        if (E.reservoir(G.st, R, n.id)) h += '<path class="resv" d="' + d + '" stroke-width="' + (wide - 7) + '"/>';
-        if (x.w.pulse > 0.15) h += '<path class="mud" d="' + d + '" stroke-width="' + (wide - 5) + '"/>';
+        h += '<path class="riv strokec" d="' + d + '" stroke-width="' + wide + '"/>';
+        h += '<path class="flowdash" d="' + d + '" stroke-width="' + Math.max(2, wide - 9) + '"/>';
+        h += '<path class="mud" d="' + d + '" stroke-width="' + (wide - 4) + '"/>';
+        var rev = pathD(n.path.slice().reverse()), dur = (n.type === 'main' ? 9 : 7) + ni % 3;
+        for (var k = 0; k < 3; k++) h += '<circle class="mfish" r="' + (n.type === 'main' ? 5 : 4) + '"><animateMotion dur="' + dur + 's" begin="-' + (k * dur / 3).toFixed(1) + 's" repeatCount="indefinite" path="' + rev + '"/></circle>';
       }
       h += '<path class="hit" d="' + d + '" stroke-width="46"/>';
       h += '</g>';
@@ -116,135 +140,124 @@
       n.dams.forEach(function (dm, i) {
         var a = n.path[n.path.length - 2], b = n.path[n.path.length - 1], t = 1 - i * 0.45;
         var x = lerp(a[0], b[0], t), y = lerp(a[1], b[1], t), ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI + 90;
-        var gone = !!G.st.dams[dm.id];
-        h += '<g transform="translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') rotate(' + ang.toFixed(0) + ')" class="dam' + (gone ? ' gone' : '') + (dm.removable ? '' : ' fixed') + '"><title>' + esc(dm.name) + (gone ? ' (removed ' + G.st.dams[dm.id] + ')' : '') + '</title><rect x="-15" y="-4" width="30" height="8" rx="1.5"/></g>';
+        h += '<g transform="translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') rotate(' + ang.toFixed(0) + ')" class="dam' + (dm.removable ? '' : ' fixed') + '" data-dam="' + dm.id + '"><title>' + esc(dm.name) + '</title><rect x="-15" y="-4" width="30" height="8" rx="1.5"/></g>';
       });
     });
     R.nodes.forEach(function (n) {
-      h += '<text class="lbl' + (n.id === G.sel ? ' sel' : '') + '" x="' + n.label[0] + '" y="' + n.label[1] + '" text-anchor="' + (n.label[2] || 'start') + '">' + esc(n.name.replace(' and Klamath Project', '').replace(' and wetlands', '').replace(' and estuary', '')) + '</text>';
+      h += '<text class="lbl" data-lbl="' + n.id + '" x="' + n.label[0] + '" y="' + n.label[1] + '" text-anchor="' + (n.label[2] || 'start') + '">' + esc(n.name.replace(' and Klamath Project', '').replace(' and wetlands', '').replace(' and estuary', '')) + '</text>';
     });
     $('map').innerHTML = h;
-    $('chips').innerHTML = P.order.map(function (id) {
-      var n = P.byId[id];
-      return '<button role="listitem" class="chip' + (id === G.sel ? ' sel' : '') + '" data-node="' + id + '"><i style="background:' + health(sc.nodes[id].overall) + '"></i>' + esc(n.name) + '</button>';
-    }).join('');
+    $('chips').innerHTML = P.order.map(function (id) { return '<button role="listitem" class="chip" data-node="' + id + '"><i></i>' + esc(P.byId[id].name) + '</button>'; }).join('');
+  }
+  function renderMap(sc) {
+    var armed = G.tool !== 'inspect';
+    $('mapbox').classList.toggle('armed', armed);
+    R.nodes.forEach(function (n) {
+      var g = $('map').querySelector('g.node[data-node="' + n.id + '"]'), s = sc.nodes[n.id], x = G.st.nodes[n.id], col = health(s.overall);
+      var can = armed && usable(G.tool, n.id).ok.length > 0;
+      g.setAttribute('class', 'node' + (n.id === G.sel ? ' sel' : '') + (armed ? (can ? ' can' : ' cant') : '') + (E.slack(G.st, R, n.id) ? ' still' : '') + (x.w.pulse > 0.15 ? ' muddy' : ''));
+      g.setAttribute('aria-label', n.name + ', health ' + Math.round(s.overall));
+      var f = g.querySelector('.fillc'), r = g.querySelector('.strokec');
+      if (f) f.setAttribute('fill', col); if (r) r.setAttribute('stroke', col);
+      var sea = ['chinook', 'coho', 'steelhead', 'lamprey'].filter(function (sp) { return n.species.indexOf(sp) >= 0; });
+      var mean = sea.length ? sea.reduce(function (a, sp) { return a + (x.pop[sp] || 0); }, 0) / sea.length : 0;
+      Array.prototype.forEach.call(g.querySelectorAll('.mfish'), function (c, i) { c.style.display = mean > [0.02, 0.2, 0.45][i] ? '' : 'none'; });
+      $('map').querySelector('[data-lbl="' + n.id + '"]').setAttribute('class', 'lbl' + (n.id === G.sel ? ' sel' : ''));
+      var chip = $('chips').querySelector('[data-node="' + n.id + '"]');
+      chip.className = 'chip' + (n.id === G.sel ? ' sel' : '') + (armed ? (can ? ' can' : ' cant') : '');
+      chip.firstChild.style.background = col;
+      n.dams.forEach(function (dm) {
+        var d = $('map').querySelector('[data-dam="' + dm.id + '"]'), gone = !!G.st.dams[dm.id];
+        d.setAttribute('class', 'dam' + (gone ? ' gone' : '') + (dm.removable ? '' : ' fixed'));
+        d.querySelector('title').textContent = dm.name + (gone ? ' (removed ' + G.st.dams[dm.id] + ')' : '');
+      });
+    });
   }
 
-  /* ---------- cutaway ---------- */
-  function profileY(pts, x) {
-    for (var i = 1; i < pts.length; i++) if (x <= pts[i][0]) { var a = pts[i - 1], b = pts[i]; return lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0] || 1)); }
-    return pts[pts.length - 1][1];
-  }
-  function waterPoly(pts, ys, x0, x1) {
-    var out = [], inside = false;
-    for (var x = x0; x <= x1; x += 2) {
-      var y = profileY(pts, x);
-      if (y > ys) { if (!inside) { out.push([x, ys]); inside = true; } out.push([x, y]); }
-      else if (inside) { out.push([x, ys]); inside = false; }
-    }
-    if (inside) out.push([x1, ys]);
-    return out;
-  }
-  function fishSvg(x, y, len, body, extra, flip) {
-    var h = len * 0.28, s = flip ? -1 : 1;
-    return '<g transform="translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') scale(' + s + ' 1)">' +
-      '<path d="M' + (-len / 2) + ' 0 l' + (-len * 0.22) + ' ' + (-h) + ' v' + (2 * h) + ' z" fill="' + body + '"/>' +
-      '<ellipse rx="' + (len / 2) + '" ry="' + h + '" fill="' + body + '"/>' + (extra || '') +
-      '<circle cx="' + (len * 0.33) + '" cy="' + (-h * 0.25) + '" r="1" fill="#1b1b1b"/></g>';
-  }
-  function tree(x, y, hgt, i) {
-    var g = ['#4f7f43', '#5f9150', '#6fa05a'][i % 3];
-    return '<line x1="' + x + '" y1="' + y + '" x2="' + x + '" y2="' + (y - hgt * 0.55) + '" stroke="#6a4f35" stroke-width="2.2"/>' +
-      '<ellipse cx="' + x + '" cy="' + (y - hgt * 0.72) + '" rx="' + (hgt * 0.3) + '" ry="' + (hgt * 0.36) + '" fill="' + g + '"/>';
-  }
-  function cutaway(n, st) {
-    var x = st.nodes[n.id], w = x.w, res = E.reservoir(st, R, n.id), lake = n.type === 'lake';
-    var a = E.annual(x, n);
-    var pts, ys, x0, x1, landL, landR, dam = null;
-    if (lake) { pts = [[0, 92], [38, 102], [92, 150], [200, 164], [308, 150], [362, 102], [400, 92]]; ys = 108; x0 = 30; x1 = 370; landL = [2, 34]; landR = [366, 398]; }
-    else if (res) {
-      pts = [[0, 62], [44, 72], [118, 186], [310, 190], [345, 190], [352, 176], [400, 172]]; ys = 80; x0 = 40; x1 = 318; landL = [3, 42]; landR = [360, 398];
-      dam = n.dams.filter(function (d) { return d.reservoir && !st.dams[d.id]; })[0];
-    } else {
-      var fl = x.flood === null ? 0 : x.flood;
-      pts = [[0, 76], [66, 84], [118, 150], [150, 172], [246, 172], [272, 150], [288, 128]];
-      if (fl > 0.4) pts = pts.concat([[314, 127], [326, 127 + 16 * fl], [352, 127 + 16 * fl], [364, 126], [388, 122], [400, 100]]);
-      else pts = pts.concat([[296, 118 - 10 * (0.4 - fl)], [306, 126], [388, 122], [400, 100]]);
-      ys = 126 + (1 - E.clamp(w.flowRel)) * 22; x0 = 60; x1 = fl > 0.4 ? 372 : 292; landL = [4, 62]; landR = [298, 396];
-    }
-    var turb = E.clamp((w.Tb - 0.2) / 0.8), slack = lake || res;
-    var wc = mix(mix([62, 128, 172], [104, 142, 52], E.clamp(w.A * (slack ? 1 : 0.6)) * 0.9), [142, 104, 62], turb);
-    var h = '<svg viewBox="0 0 400 230" class="cut" role="img" aria-label="Side view of ' + esc(n.name) + '">';
-    h += '<rect width="400" height="230" fill="#e3edf0"/><circle cx="350" cy="30" r="13" fill="#f4dd8a"/>';
-    var bare = x.drained ? 1 - x.riparian : 0;
-    var ground = rgb(mix([139, 122, 92], [178, 160, 118], bare));
-    h += '<path d="' + pathD(pts) + ' L400 230 L0 230 Z" fill="' + ground + '"/>';
-    // green skin on the land where plants grow
-    var skin = rgb(mix([186, 170, 128], [104, 150, 84], E.clamp(x.riparian * 1.1)));
-    h += '<path d="' + pathD(pts) + '" fill="none" stroke="' + skin + '" stroke-width="5" stroke-linejoin="round"/>';
-    var wp = waterPoly(pts, ys, x0, x1);
-    if (wp.length) h += '<path d="' + pathD(wp) + ' Z" fill="' + rgb(wc) + '" opacity="0.93"/>';
-    if (res) h += '<path d="M118 186 L310 190 L310 178 Q220 170 128 178 Z" fill="#6f5638" opacity="0.85"/>';
-    if (dam) h += '<path d="M314 62 L330 62 L350 192 L304 192 Z" fill="#9a9c9e" stroke="#6e7072"/><path d="' + pathD(waterPoly(pts, 180, 346, 400)) + ' Z" fill="' + rgb(wc) + '"/>';
-    if (slack && w.A > 0.3) {
-      var sx = wp.length ? wp[0][0] : x0, ex = dam ? 314 : x1 - 4, d = 'M' + sx + ' ' + ys;
-      for (var q = sx; q < ex; q += 12) d += ' q3 -2.4 6 0 t6 0';
-      h += '<path d="' + d + '" fill="none" stroke="#7fae2c" stroke-width="' + (2 + 4 * w.A) + '" opacity="' + (0.35 + 0.6 * w.A) + '" stroke-linecap="round"/>';
-    }
-    // marsh reeds
-    if (x.marsh !== null) {
-      var reeds = Math.round(x.marsh * 26);
-      for (var r = 0; r < reeds; r++) {
-        var rx = lake ? (r % 2 ? 40 + rnd(r) * 50 : 310 + rnd(r + 50) * 50) : res ? 46 + rnd(r) * 40 : (r % 2 ? 100 + rnd(r) * 22 : 262 + rnd(r + 50) * 26);
-        var ry = Math.min(profileY(pts, rx), ys + 6);
-        h += '<path d="M' + rx.toFixed(1) + ' ' + ry.toFixed(1) + ' v-' + (12 + rnd(r + 9) * 8).toFixed(1) + '" stroke="#5c8a3a" stroke-width="1.6"/><ellipse cx="' + rx.toFixed(1) + '" cy="' + (ry - 13 - rnd(r + 9) * 8).toFixed(1) + '" rx="1.5" ry="3.4" fill="#6b4a2a"/>';
-      }
-    }
-    // trees and weeds on the land
-    var trees = Math.round(x.riparian * 11);
-    for (var t = 0; t < trees; t++) {
-      var side = t % 2 ? landR : landL, tx = side[0] + rnd(t * 3 + n.q) * (side[1] - side[0]);
-      h += tree(+tx.toFixed(1), +profileY(pts, tx).toFixed(1), 22 + rnd(t + 7) * 14, t);
-    }
-    var weeds = Math.round(E.clamp(x.invasive - 0.1) * (x.drained ? 14 : 6) * (1 - x.riparian * 0.6));
-    for (var v = 0; v < weeds; v++) {
-      var ws = v % 2 ? landL : landR, wx = ws[0] + rnd(v * 5 + 2) * (ws[1] - ws[0]), wy = profileY(pts, wx);
-      h += '<path d="M' + wx.toFixed(1) + ' ' + wy.toFixed(1) + ' l-3 -7 m3 7 l0 -9 m0 9 l3 -7" stroke="#b79a1e" stroke-width="1.3" fill="none"/>';
-    }
-    // life in the water
-    var cx0 = lake ? 70 : res ? 110 : 128, cx1 = lake ? 330 : res ? 300 : 262, deep = (lake ? 160 : res ? 176 : 168);
-    function spot(i, lowBand) {
-      var fx = cx0 + rnd(i * 7 + 1) * (cx1 - cx0), top = ys + 9, bot = Math.min(deep, profileY(pts, fx) - 6);
-      var fy = lowBand ? bot - rnd(i + 3) * 6 : top + rnd(i * 3 + 5) * Math.max(2, bot - top - 8);
-      return [fx, Math.max(top, fy)];
-    }
-    var sea = ['chinook', 'coho', 'steelhead', 'lamprey'].filter(function (sp) { return n.species.indexOf(sp) >= 0; });
-    var seaMean = sea.length ? sea.reduce(function (s, sp) { return s + (x.pop[sp] || 0); }, 0) / sea.length : 0;
-    var k = 0, i, p;
-    for (i = 0; i < Math.round(seaMean * 8 + (seaMean > 0.02 ? 0.5 : 0)); i++) { p = spot(k++); h += fishSvg(p[0], p[1], 22, '#c4664f', '<path d="M-6 -3 q6 -5 12 0" fill="none" stroke="#7d8f86" stroke-width="2"/>', rnd(k) > 0.3); }
-    for (i = 0; i < Math.round((x.pop.redband || 0) * 5); i++) { p = spot(k++); h += fishSvg(p[0], p[1], 13, '#8a9a66', '<line x1="-5" x2="5" y1="0" y2="0" stroke="#d98a8a" stroke-width="1.4"/>', rnd(k) > 0.5); }
-    for (i = 0; i < Math.round((x.pop.sucker || 0) * 5 + ((x.pop.sucker || 0) > 0.03 ? 0.5 : 0)); i++) { p = spot(k++, true); h += fishSvg(p[0], p[1], 16, '#6d5b45', '', rnd(k) > 0.5); }
-    for (i = 0; i < Math.round(E.clamp(x.invasive - 0.12) * (slack ? 8 : 4)); i++) { p = spot(k++); h += fishSvg(p[0], p[1], 11, '#d6b530', '<path d="M-2 -3 v6 M2 -3 v6" stroke="#4a3d10" stroke-width="1.2"/>', rnd(k) > 0.5); }
-    for (i = 0; i < Math.round(x.insects * 9); i++) {
-      var ix = cx0 + rnd(i * 11 + 3) * (cx1 - cx0), iy = ys - 6 - rnd(i * 2 + 1) * 16;
-      h += '<path d="M' + ix.toFixed(1) + ' ' + iy.toFixed(1) + ' l-3 -2 m3 2 l3 -2 m-3 2 v3" stroke="#4d4d3d" stroke-width="0.9" fill="none"/>';
-    }
-    var wet = x.flood === null ? (x.marsh || 0) : x.flood;
-    if (x.riparian > 0.6 && wet > 0.45 && !res) { var bx = lake ? 64 : 124; h += '<path d="M' + (bx - 11) + ' ' + ys + ' q11 -15 22 0 z" fill="#70543a"/><path d="M' + (bx - 7) + ' ' + (ys - 3) + ' l14 -2 M' + (bx - 5) + ' ' + (ys - 7) + ' l10 1" stroke="#4f3a27" stroke-width="1"/>'; }
-    if (x.wild > 0.45) h += '<path d="M168 42 q9 -9 16 -1 q7 -8 16 1 q-9 -3 -16 4 q-7 -7 -16 -4z" fill="#3d3a36"/>';
-    h += '</svg>';
-    var what = lake ? 'A shallow natural lake' : res ? 'Reservoir behind ' + dam.name : x.drained ? 'The river in its old channel, crossing the drained reservoir bed' : 'Free-flowing river';
+  /* ---------- the river view ---------- */
+  function viewOf(n, st, mode) {
+    var x = st.nodes[n.id], w = x.w, a = E.annual(x, n), res = E.reservoir(st, R, n.id), lake = n.type === 'lake';
+    var sea = ['chinook', 'coho', 'steelhead'].filter(function (sp) { return n.species.indexOf(sp) >= 0; });
+    var salmon = sea.length ? sea.reduce(function (s, sp) { return s + (x.pop[sp] || 0); }, 0) / sea.length : 0;
+    var dam = n.dams.filter(function (d) { return d.reservoir && !st.dams[d.id]; })[0];
+    var view = {
+      key: n.id + ':' + mode, seedN: R.nodes.indexOf(n) * 13, lake: lake, res: res, drained: !!x.drained, slack: !!(lake || res),
+      flowRel: w.flowRel, A: w.A, turb: E.clamp((w.Tb - 0.2) / 0.8), pulse: E.clamp(w.pulse), riparian: x.riparian, ripT: x.ripT,
+      flood: x.flood, marsh: x.marsh, invasive: x.invasive, salmon: salmon, lamprey: x.pop.lamprey || 0, trout: x.pop.redband || 0, sucker: x.pop.sucker || 0,
+      insects: x.insects, wild: x.wild, season: mode === 'start' ? (R.startSeason || 0) : E.when(R, G.st.t).season
+    };
+    var what = lake ? 'A shallow natural lake' : res ? 'Reservoir behind ' + dam.name : x.drained ? 'The river back in its old channel, crossing the drained reservoir bed' : 'Free-flowing river';
     var notes = [];
-    if (w.pulse > 0.15) notes.push('brown with released sediment');
-    else if (slack && w.A > 0.6) notes.push('blue-green algae bloom');
+    if (w.pulse > 0.15) notes.push('brown with released mud');
+    else if (view.slack && w.A > 0.6) notes.push('blue-green algae bloom');
     else if (w.A > 0.3) notes.push('green with algae');
     if (!lake && !res && w.flowRel < 0.55) notes.push('running low');
     if (x.drained && x.riparian < 0.4) notes.push('bare mud on the old lake bed');
     if (a.DOmin < 3) notes.push('too little oxygen for most fish');
-    return h + '<p class="cap">' + what + (notes.length ? ': ' + notes.join(', ') : '') + '.</p>';
+    view.caption = what + (notes.length ? ': ' + notes.join(', ') : '') + '.';
+    return view;
+  }
+  function renderScene(snap) {
+    var n = P.byId[G.sel], old = G.view === 'start', v = viewOf(n, old ? startSt() : G.st, G.view);
+    scene.set(v, snap);
+    $('reachName').textContent = n.name;
+    $('reachCap').textContent = v.caption;
+    Array.prototype.forEach.call(document.querySelectorAll('#viewtoggle button'), function (b) { b.setAttribute('aria-selected', String(b.dataset.view === G.view)); });
+    $('scenebox').classList.toggle('armed', G.tool !== 'inspect' && !old);
+  }
+
+  /* ---------- tools ---------- */
+  function renderTools() {
+    $('tools').innerHTML = TOOLS.map(function (t) {
+      var cost = t.cost || (E.ACTIONS[t.id] && E.ACTIONS[t.id].cost), short = E.ACTIONS[t.id] && cost && !t.cost && cost > G.st.budget;
+      return '<button class="tool' + (short ? ' short' : '') + '" data-tool="' + t.id + '" aria-pressed="' + (G.tool === t.id) + '"><span class="ic" aria-hidden="true">' + t.icon + '</span><span class="nm">' + t.name + '</span>' + (cost ? '<span class="ct">$' + cost + 'M</span>' : '<span class="ct">&nbsp;</span>') + '</button>';
+    }).join('');
+    var n = P.byId[G.sel], h;
+    if (G.tool === 'inspect') h = '<b>Pick a tool</b>, then click a reach on the map, or the river view, to use it. Reaches where it can be used light up.';
+    else {
+      var u = usable(G.tool, G.sel), a = u.ok[0] || u.list[0], t = TOOLS.filter(function (x) { return x.id === G.tool; })[0];
+      h = '<b>' + t.icon + ' ' + (a ? esc(a.label.replace(/^Remove .*/, 'Remove dam')) : t.name) + '.</b> ' + (a ? esc(a.desc) : '') + ' ';
+      if (G.view === 'start') h += '<span class="no">Switch back to Now to act.</span>';
+      else if (u.ok.length) h += '<span class="yes">Click the river view to use it on ' + esc(n.name) + ', or click another lit-up reach.</span>';
+      else h += '<span class="no">' + esc(a ? 'Not on ' + n.name + ': ' + a.why : 'Nothing for this tool to do on ' + n.name + '.') + '</span>';
+    }
+    $('toolhint').innerHTML = h;
+  }
+  function toast(text, type, node) {
+    var d = document.createElement(node ? 'button' : 'div');
+    d.className = 'toast ' + (type || ''); d.textContent = text; if (node) d.dataset.node = node;
+    $('toasts').appendChild(d);
+    while ($('toasts').children.length > (window.innerWidth < 900 ? 2 : 3)) $('toasts').removeChild($('toasts').firstChild);
+    setTimeout(function () { d.classList.add('out'); setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 500); }, 5200);
+  }
+  function useTool(id) {
+    if (G.tool === 'inspect' || G.st.over) return;
+    if (G.view === 'start') { G.view = 'now'; }
+    var u = usable(G.tool, id), n = P.byId[id];
+    if (!u.ok.length) { toast(u.list[0] ? u.list[0].why : 'Nothing for this tool to do on ' + n.name + '.', 'warn'); return; }
+    if (G.tool === 'remove_dam') {
+      var h = '<h2>Remove a dam</h2><p>' + esc(u.ok[0].desc) + '</p>';
+      u.ok.forEach(function (a) {
+        h += '<div class="pick"><div class="ah"><b>' + esc(a.label.replace('Remove ', '')) + '</b><span class="cost">' + money(a.cost) + '</span></div><div class="btns"><button data-act="remove_dam" data-dam="' + a.dam + '" data-timing="winter">Draw down next winter</button><button class="alt" data-act="remove_dam" data-dam="' + a.dam + '" data-timing="now">Start now</button></div></div>';
+      });
+      return modal(h + '<div class="btns"><button class="alt" data-close>Cancel</button></div>');
+    }
+    doAct(G.tool);
+  }
+  function doAct(type, dam, timing) {
+    var r = E.act(G.st, R, { type: type, node: G.sel, dam: dam || undefined, timing: timing || undefined });
+    if (!r.ok) { toast(r.why, 'warn'); return; }
+    var n = P.byId[G.sel], W = E.when(R, G.st.t), label = E.ACTIONS[type].label;
+    if (type === 'remove_dam') label = 'Removal of ' + n.dams.filter(function (d) { return d.id === dam; })[0].name + ' ordered' + (timing === 'now' ? ', starting now' : ' for next winter');
+    var text = label + (type === 'remove_dam' ? '.' : ' in ' + n.name + '.');
+    G.news.unshift({ type: 'act', node: G.sel, when: W.year, text: text });
+    toast(text + '  −' + money(r.cost), 'act');
+    scene.event('act');
+    save(); render();
   }
 
   /* ---------- detail panel ---------- */
+  var SEASON_OFF = [-12, -6, 0, -5];
   function word(v, list) { for (var i = 0; i < list.length; i++) if (v <= list[i][0]) return list[i][1]; return list[list.length - 1][1]; }
   function gauge(key, label, value, sub, good) {
     return '<button class="gauge" data-info="' + key + '"><span class="k">' + label + '</span><b>' + value + '</b><span class="s"><i class="dot" style="background:' + health(good * 100) + '"></i>' + sub + '</span></button>';
@@ -254,11 +267,8 @@
 
   function renderDetail(sc) {
     var n = P.byId[G.sel], old = G.view === 'start', st = old ? startSt() : G.st, x = st.nodes[n.id], w = x.w;
-    var s = old ? E.nodeScore(st, R, n.id) : sc.nodes[n.id];
-    var W = E.when(R, G.st.t), h = '';
-    h += '<div class="dhead"><h2>' + esc(n.name) + '</h2><div class="seg" role="tablist"><button role="tab" data-view="now" aria-selected="' + !old + '">Now</button><button role="tab" data-view="start" aria-selected="' + old + '">In ' + R.startYear + '</button></div></div>';
-    h += '<p class="blurb">' + esc(n.blurb) + '</p>';
-    h += '<div class="cutwrap">' + cutaway(n, st) + '</div>';
+    var s = old ? E.nodeScore(st, R, n.id) : sc.nodes[n.id], h = '';
+    h += '<p class="blurb">' + esc(n.blurb) + (old ? ' <b>Showing ' + R.startYear + '.</b>' : '') + '</p>';
     h += '<div class="pillars">';
     PILLARS.forEach(function (p) {
       var worst = s.lost.filter(function (l) { return l.pillar === p[0] && l.lost >= 2; }).sort(function (a, b) { return b.lost - a.lost; }).slice(0, 2);
@@ -284,27 +294,10 @@
     h += '<li><button class="link" data-info="wildlife">Beaver, otter, osprey</button>' + bar(x.wild) + '<span class="st">' + word(x.wild, [[0.2, 'rare'], [0.5, 'occasional'], [0.75, 'regular'], [9, 'at home']]) + '</span></li>';
     h += '<li class="bad"><button class="link" data-info="invasive">Non-native species</button>' + bar(x.invasive, '#b79a1e') + '<span class="st">' + word(x.invasive, [[0.12, 'few'], [0.3, 'present'], [0.55, 'widespread'], [9, 'dominant']]) + '</span></li>';
     h += '</ul>';
-    if (!old) {
-      h += '<h3>What you can do here</h3>';
-      var acts = E.actionsFor(G.st, R, n.id);
-      Object.keys(E.GROUPS).forEach(function (g) {
-        var list = acts.filter(function (a) { return a.group === g; });
-        if (!list.length) return;
-        h += '<div class="agroup"><h4>' + E.GROUPS[g] + '</h4>';
-        list.forEach(function (a) {
-          h += '<div class="act' + (a.enabled ? '' : ' off') + (a.done ? ' done' : '') + '"><div class="ah"><b>' + esc(a.label) + '</b><span class="cost">' + money(a.cost) + '</span></div><p>' + esc(a.desc) + '</p>';
-          if (a.level) h += '<p class="lvl">Done ' + a.level + (a.level === 1 ? ' time' : ' times') + ' here.</p>';
-          if (!a.enabled) h += '<p class="why">' + esc(a.why) + '</p>';
-          else if (a.timing) h += '<div class="btns"><button data-act="' + a.type + '" data-dam="' + a.dam + '" data-timing="winter">Draw down next winter</button><button class="alt" data-act="' + a.type + '" data-dam="' + a.dam + '" data-timing="now">Start now</button></div>';
-          else h += '<div class="btns"><button data-act="' + a.type + '">Do this</button></div>';
-          h += '</div>';
-        });
-        h += '</div>';
-      });
-    } else h += '<p class="note">This is how the reach looked when you started. Switch back to ' + W.year + ' to act.</p>';
+    var done = Object.keys(x.done || {}).filter(function (k) { return k !== 'remove_dam'; });
+    if (!old && done.length) h += '<p class="note">Done here: ' + done.map(function (k) { return E.ACTIONS[k].label.toLowerCase() + (x.done[k] > 1 ? ' ×' + x.done[k] : ''); }).join(', ') + '.</p>';
     $('detail').innerHTML = h;
   }
-  var SEASON_OFF = [-12, -6, 0, -5];
 
   /* ---------- news ---------- */
   function renderNews() {
@@ -313,33 +306,60 @@
       h += '<div class="report"><h3>What changed ' + esc(G.report.span) + '</h3><ul>';
       G.report.items.forEach(function (i) {
         var up = i.delta > 0;
-        h += '<li class="' + (up ? 'up' : 'down') + '"><button data-node="' + i.node + '"><span class="d">' + (up ? '+' : '&minus;') + Math.abs(Math.round(i.delta)) + '</span><span class="t"><b>' + esc(i.nodeName) + '</b> ' + i.pillarName.toLowerCase() + ', ' + i.partName.toLowerCase() + '. ' + esc(i.reason) + '</span></button></li>';
+        h += '<li class="' + (up ? 'up' : 'down') + '"><button data-node="' + i.node + '" data-look><span class="d">' + (up ? '+' : '&minus;') + Math.abs(Math.round(i.delta)) + '</span><span class="t"><b>' + esc(i.nodeName) + '</b> ' + i.pillarName.toLowerCase() + ', ' + i.partName.toLowerCase() + '. ' + esc(i.reason) + '</span></button></li>';
       });
       h += '</ul></div>';
-    } else if (G.report) h += '<div class="report"><h3>What changed ' + esc(G.report.span) + '</h3><p class="note">Nothing moved by much. Restoration is slow; try running a few years.</p></div>';
+    }
     if (G.news.length) {
       h += '<div class="events"><h3>River news</h3><ul>';
-      G.news.slice(0, 14).forEach(function (e) { h += '<li class="' + e.type + '">' + (e.node ? '<button data-node="' + e.node + '">' : '<span>') + '<span class="y">' + e.when + '</span> ' + esc(e.text) + (e.node ? '</button>' : '</span>') + '</li>'; });
+      G.news.slice(0, 12).forEach(function (e) { h += '<li class="' + e.type + '">' + (e.node ? '<button data-node="' + e.node + '" data-look>' : '<span>') + '<span class="y">' + e.when + '</span> ' + esc(e.text) + (e.node ? '</button>' : '</span>') + '</li>'; });
       h += '</ul></div>';
     }
-    if (!h) h = '<div class="report"><h3>Where to start</h3><p class="note">Pick a reach on the map. Read what is holding its scores down, choose an action, then advance time and watch what follows downstream.</p></div>';
     $('news').innerHTML = h;
   }
 
-  function render() {
+  function render(snap) {
     var sc = E.score(G.st, R);
-    renderTop(sc); renderMap(sc); renderDetail(sc); renderNews();
+    renderTop(sc); renderMap(sc); renderScene(snap); renderTools(); renderDetail(sc); renderNews();
+  }
+
+  /* ---------- the clock ---------- */
+  function tick() {
+    var ev = E.step(G.st, R), W = E.when(R, G.st.t), win = false;
+    ev.forEach(function (x) {
+      x.when = W.year; if (x.type === 'win') win = true;
+      if (x.type !== 'end') { G.news.unshift(x); toast(x.text, x.type, x.node); }
+      if (x.type === 'fishkill' && x.node === G.sel) scene.event('fishkill');
+    });
+    G.news = G.news.slice(0, 40);
+    if (W.season === 0) {
+      var now = E.snapshot(G.st, R);
+      if (G.yearSnap) { G.report = E.report(R, G.yearSnap, now, 5); G.report.span = 'in ' + (W.year - 1); }
+      G.yearSnap = now;
+    }
+    save(); render();
+    if (win || G.st.over) { setSpeed(0); showSummary(); }
+  }
+  var lastT = 0;
+  function loop(now) {
+    var dt = Math.min(0.1, (now - lastT) / 1000 || 0); lastT = now;
+    if (G.st && G.speed && $('modal').hidden && !document.hidden && !G.st.over) {
+      G.acc += dt;
+      if (G.acc >= DUR[G.speed]) { G.acc = 0; tick(); }
+    }
+    $('seasonbar').style.width = (G.speed ? Math.min(100, G.acc / DUR[G.speed] * 100) : 0) + '%';
+    requestAnimationFrame(loop);
   }
 
   /* ---------- modals ---------- */
-  function modal(html) { $('modalBody').innerHTML = html; $('modal').hidden = false; var b = $('modalBody').querySelector('button'); if (b) b.focus(); }
-  function closeModal() { $('modal').hidden = true; }
+  function modal(html) { $('modalBody').innerHTML = html; $('modal').hidden = false; var b = $('modalBody').querySelector('.btns button'); if (b) b.focus(); }
+  function closeModal() { $('modal').hidden = true; if (G.startOnClose) { G.startOnClose = false; setSpeed(1); } }
   function showInfo(key) { var i = INFO[key]; if (i) modal('<h2>' + esc(i[0]) + '</h2><p>' + esc(i[1]) + '</p><div class="btns"><button data-close>Close</button></div>'); }
   function showIntro() {
     modal('<h2>Restore the Klamath</h2>' +
       '<p>It is the summer of 2000. Four hydroelectric dams block the river, Upper Klamath Lake turns green every summer, and salmon have not been above Iron Gate since 1962.</p>' +
       '<p>You have ' + R.years + ' years and a budget. Bring back the river\'s <b>natural form</b>, its <b>water quality</b> and its <b>native community</b>.</p>' +
-      '<ol><li><b>Pick a reach</b> on the map to see it in cross-section, with its water and its wildlife.</li><li><b>Read what holds it down</b>, then choose an action.</li><li><b>Advance time</b> and see what changed, and why.</li></ol>' +
+      '<ol><li><b>Pick a reach</b> on the map. The big view shows that stretch of river, alive: its water, its banks and what swims in it.</li><li><b>Pick a tool</b> from the toolbar, then click a lit-up reach, or the river view, to use it.</li><li><b>Let time run.</b> Pause or change speed at any moment. News pops up as things happen, and each winter you get a report on what changed and why.</li></ol>' +
       '<p class="note">Water flows downhill: what you fix upstream reaches everything below it. And nothing is instant. Trees take years to give shade, and fish return over generations.</p>' +
       '<div class="btns"><button data-close>Start</button></div>');
   }
@@ -380,36 +400,12 @@
     modal(h);
   }
 
-  /* ---------- actions and time ---------- */
-  function advance(steps) {
-    if (G.st.over) return;
-    var before = E.snapshot(G.st, R), W0 = E.when(R, G.st.t), ev = [], win = false;
-    for (var i = 0; i < steps && !G.st.over; i++) {
-      var e = E.step(G.st, R), W = E.when(R, G.st.t);
-      e.forEach(function (x) { x.when = W.year; ev.push(x); if (x.type === 'win') win = true; });
-      if (win) break;
-    }
-    var W1 = E.when(R, G.st.t);
-    G.report = E.report(R, before, E.snapshot(G.st, R), 5);
-    G.report.span = W0.year === W1.year ? 'this ' + W1.seasonName.toLowerCase() : 'from ' + W0.year + ' to ' + W1.year;
-    G.news = ev.filter(function (x) { return x.type !== 'end'; }).reverse().concat(G.news).slice(0, 40);
-    G.view = 'now';
-    save(); render();
-    if (win || G.st.over) showSummary();
-  }
-  function doAct(type, dam, timing) {
-    var r = E.act(G.st, R, { type: type, node: G.sel, dam: dam || undefined, timing: timing || undefined });
-    if (!r.ok) { modal('<h2>Not yet</h2><p>' + esc(r.why) + '</p><div class="btns"><button data-close>Close</button></div>'); return; }
-    var n = P.byId[G.sel], W = E.when(R, G.st.t), label = E.ACTIONS[type].label;
-    if (type === 'remove_dam') label = 'Removal of ' + n.dams.filter(function (d) { return d.id === dam; })[0].name + ' ordered' + (timing === 'now' ? ', starting now' : ' for next winter');
-    G.news.unshift({ type: 'act', node: G.sel, when: W.year, text: label + (type === 'remove_dam' ? '.' : ' in ' + n.name + '.') });
-    save(); render();
-  }
-
+  /* ---------- input ---------- */
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-node],[data-act],[data-adv],[data-info],[data-open],[data-close],[data-view],#menuBtn');
+    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],#menuBtn,#scene');
     if (!t) return;
     if (t.id === 'menuBtn') return showMenu();
+    if (t.id === 'scene') { var r = t.getBoundingClientRect(); scene.poke(ev.clientX - r.left, ev.clientY - r.top); return useTool(G.sel); }
     if (t.dataset.close !== undefined) return closeModal();
     if (t.dataset.open) {
       var o = t.dataset.open;
@@ -417,22 +413,29 @@
       if (o === 'real') return showReal();
       if (o === 'summary') return showSummary();
       if (o === 'new') return showNewConfirm();
-      if (o === 'newyes') { closeModal(); newGame(); return showIntro(); }
+      if (o === 'newyes') { $('modal').hidden = true; newGame(); G.startOnClose = true; return showIntro(); }
     }
     if (t.dataset.info) return showInfo(t.dataset.info);
-    if (t.dataset.adv) return advance(+t.dataset.adv);
-    if (t.dataset.view) { G.view = t.dataset.view; return render(); }
-    if (t.dataset.act) return doAct(t.dataset.act, t.dataset.dam, t.dataset.timing);
+    if (t.dataset.speed) return setSpeed(+t.dataset.speed);
+    if (t.dataset.tool) { G.tool = G.tool === t.dataset.tool ? 'inspect' : t.dataset.tool; return render(); }
+    if (t.dataset.view) { G.view = t.dataset.view; return render(true); }
+    if (t.dataset.act) { closeModal(); return doAct(t.dataset.act, t.dataset.dam, t.dataset.timing); }
     if (t.dataset.node) {
-      G.sel = t.dataset.node; G.view = 'now'; save(); render();
-      if (window.matchMedia('(max-width: 899px)').matches && !t.closest('#map')) $('detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      var same = G.sel === t.dataset.node, look = t.dataset.look !== undefined || t.classList.contains('toast');
+      G.sel = t.dataset.node; G.view = 'now'; save(); render(!same);
+      if (G.tool !== 'inspect' && !look) useTool(G.sel);
+      if (window.matchMedia('(max-width: 899px)').matches && !t.closest('#mapbox')) $('scenebox').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape' && !$('modal').hidden) closeModal();
-    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('g.node')) { ev.preventDefault(); ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+    if (ev.key === 'Escape') { if (!$('modal').hidden) closeModal(); else if (G.tool !== 'inspect') { G.tool = 'inspect'; render(); } }
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('g.node')) { ev.preventDefault(); ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); return; }
+    if (ev.key === ' ' && $('modal').hidden && (ev.target === document.body || ev.target.id === 'scene' || (ev.target.closest && ev.target.closest('#timebar')))) { ev.preventDefault(); setSpeed(G.speed ? 0 : (G.lastSpeed || 1)); }
+    if ($('modal').hidden && ['1', '2', '3'].indexOf(ev.key) >= 0 && ev.target === document.body) setSpeed(+ev.key);
   });
 
-  if (load()) render(); else { newGame(); showIntro(); }
-  window.simRiverDebug = { G: G, advance: advance };
+  buildMap();
+  if (load()) { G.yearSnap = E.snapshot(G.st, R); render(true); } else { newGame(); G.startOnClose = true; showIntro(); }
+  requestAnimationFrame(loop);
+  window.simRiverDebug = { G: G, tick: tick, scene: scene, setSpeed: setSpeed };
 })();

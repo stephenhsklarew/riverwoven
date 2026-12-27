@@ -155,25 +155,33 @@ back" but could not say why the dams hurt the river or what else needs fixing.
   Middle Klamath, Salmon River, Trinity River, Lower Klamath and estuary.
 - **FR-2** — Each node is coloured by its health so the state of the basin can
   be read at a glance, and dams and other barriers are marked.
-- **FR-3** — Selecting a node opens its cutaway, gauges, species and actions.
+- **FR-3** — Selecting a node shows it in the river view, with its gauges and
+  species. The map itself moves: water flows along each reach, released mud
+  travels downstream, and sea-run fish are seen in the reaches they have
+  reached.
 
-### Subsystem: Reach cutaway
+### Subsystem: River view
 
-- **FR-4** — The cutaway shows a cross-section of the selected reach: water
+The river view is the largest thing on the screen.
+
+- **FR-4** — The river view shows a cross-section of the selected reach: water
   surface and depth, bed, banks and floodplain, vegetation, and the animals
-  present.
-- **FR-5** — The cutaway reflects the reach's state: water colour for algae
+  present. It is animated continuously, whether or not the clock is running:
+  fish swim, birds fly and hunt, insects hover, water and plants move, and
+  the scene follows the seasons.
+- **FR-5** — The river view reflects the reach's state: water colour for algae
   and sediment, a reservoir versus a flowing channel, bare versus vegetated
-  banks, which species appear.
-- **FR-6** — Gauges beside the cutaway show at least water temperature,
+  banks, which species appear and in what numbers. Changes play out in front of the
+  player: a reservoir drains, trees grow in, fish arrive or die.
+- **FR-6** — Gauges beside the river view show at least water temperature,
   dissolved oxygen, nutrients/algae, turbidity and flow, each with a
   good/poor indication.
 
 ### Subsystem: Simulation
 
-- **FR-7** — Time starts in 2000 and advances one season per step for 40
-  years. The player controls when time advances and can run several seasons
-  at once.
+- **FR-7** — Time starts in 2000 and runs by itself, one season per step, for
+  40 years. The player can pause at any moment and choose between three
+  speeds; actions can be taken while paused or running.
 - **FR-8** — A node's water condition depends on what flows in from upstream,
   so an upstream change reaches downstream nodes in later steps.
 - **FR-9** — Barriers block fish passage: species that migrate from the ocean
@@ -213,17 +221,20 @@ back" but could not say why the dams hurt the river or what else needs fixing.
 - **FR-20** — Species: choose how salmon return above a removed dam (natural
   recolonisation or hatchery support, with different speed and effect on the
   native community score); control non-native species in a node.
-- **FR-21** — Actions apply to a chosen node, take effect over time, and
-  remain visible on the map and in the cutaway.
+- **FR-21** — Actions are tools: the player picks a tool, the reaches where it
+  can be used light up, and clicking a reach on the map or the river view
+  applies it. Actions take effect over time and remain visible on the map and
+  in the river view.
 
 ### Subsystem: Feedback and learning
 
-- **FR-22** — After time advances, the game reports the most significant
+- **FR-22** — At the end of each year, the game reports the most significant
   changes and gives a one- or two-sentence plain-language reason for each.
 - **FR-23** — Every gauge, score, species and action has a short explanation
   available on demand.
 - **FR-24** — Notable events (an algae bloom, a fish kill in a hot low-water
-  year, first salmon above a former dam) are announced when they happen.
+  year, first salmon above a former dam) are announced when they happen, over the river view, without stopping the
+  clock.
 - **FR-25** — The game states that its numbers are illustrative.
 
 ### Subsystem: Game flow
@@ -249,7 +260,7 @@ back" but could not say why the dams hurt the river or what else needs fixing.
 | Requirement | Scenario | Input | Expected Output |
 |-------------|----------|-------|-----------------|
 | P0-1, FR-1 | Open a new game | None | Map shows all 16 nodes connected in the right order; four removable dams marked |
-| P0-2, FR-5 | Remove Iron Gate, run 10 years | Select Iron Gate reach before and after | Cutaway changes from reservoir to flowing channel with vegetated banks |
+| P0-2, FR-5 | Remove Iron Gate, run 10 years | Select Iron Gate reach before and after | River view changes from reservoir to flowing channel with vegetated banks |
 | P0-3, FR-8 | Restore marsh at Upper Klamath Lake only, run 10 years | Compare with a game where nothing is done | Nutrient and algae gauges are better in every mainstem node below the lake; tributary nodes unchanged |
 | FR-9 | Do nothing for 40 years | None | No ocean-migrating salmon in any node above Iron Gate |
 | FR-9, FR-20 | Remove Iron Gate only | Run 10 years | Salmon appear in the Iron Gate reach and no further than the next dam upstream |
@@ -355,6 +366,7 @@ the owner says otherwise.
 |-------|----------|
 | Network | The 16 nodes proposed in FR-1 |
 | Species | Chinook, coho, steelhead, Pacific lamprey, C'waam and Koptu (as one), redband trout; native plants, aquatic insects and wildlife as indexes; non-native species as one pressure |
+| Screen (revised after owner feedback: "feel more like SimCity and SimAnt; water view much larger and animated") | Running clock with pause and three speeds; large animated river view on a canvas (`js/scene.js`); toolbar of tools applied by clicking a reach; pop-up news. Replaces step buttons, the small static cutaway and action cards. The rules did not change |
 | Clock | Starts in summer 2000, so the bloom is the first thing seen; 160 seasonal steps to summer 2040 |
 | Targets | One per pillar, not one number: natural form 78, water quality 88, native community 60 |
 | Budget | $160M to start, $55M each winter, unspent money carries over |

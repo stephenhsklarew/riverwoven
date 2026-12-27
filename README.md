@@ -21,7 +21,9 @@ nothing else.
 
 - `js/engine.js`: the rules. River-independent, no screen code.
 - `js/klamath.js`: the Klamath as data: reaches, dams, starting values.
-- `js/ui.js`, `style.css`, `index.html`: the screen.
+- `js/scene.js`: the animated river view (canvas).
+- `js/ui.js`, `style.css`, `index.html`: the rest of the screen: map, tools,
+  clock, panels.
 - `tests/`: acceptance tests.
 - `docs/helix/`: requirements and design, in the
   [HELIX](https://github.com/DocumentDrivenDX/helix) layout. Start with

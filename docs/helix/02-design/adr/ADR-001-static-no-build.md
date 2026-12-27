@@ -20,12 +20,17 @@ Technical Context and Success Criteria).
 ## Decision
 
 - Plain HTML, CSS and JavaScript. No framework, no bundler, no dependencies.
-- Three scripts loaded in order: `js/engine.js` (rules; no DOM), `js/klamath.js`
-  (the river as data), `js/ui.js` (drawing and input). The first two also load
+- Four scripts loaded in order: `js/engine.js` (rules; no DOM), `js/klamath.js`
+  (the river as data), `js/scene.js` (the animated river view; knows nothing
+  about the rules), `js/ui.js` (map, panels, clock and input). The first two also load
   in Node, where `npm test` runs the acceptance tests against them.
-- Map and cutaway are SVG generated from state.
+- The map is SVG, built once and updated in place, animated with CSS and SVG
+  motion. The river view is a canvas redrawn every frame from a plain view
+  object the screen code derives from state; it eases towards new values, so
+  a change in the simulation plays out visibly. The clock is a timer that
+  calls the engine's `step`.
 - A game is one JSON object, saved to browser local storage after every action
-  and every advance.
+  and every season.
 - `tools/bundle.js` writes the whole game as one HTML file for sending around;
   the hosted site does not need it.
 
