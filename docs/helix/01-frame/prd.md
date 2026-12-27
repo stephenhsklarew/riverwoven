@@ -273,6 +273,12 @@ Rules in [FEAT-002](features/FEAT-002-monitoring.md).
   what the player's actions contributed.
 - **FR-28** — Progress saves automatically in the browser and resumes on
   return. The player can start a new game.
+- **FR-39** — When the game ends, a full-screen splash shows the player's results
+  and offers a new game.
+- **FR-40** — The splash shows the best result found for that same game, with the
+  same weather and money ([FEAT-003](features/FEAT-003-game-over.md)).
+- **FR-41** — The best result comes with its action plan: what was done, where
+  and in which year.
 
 ### Subsystem: Data model and RiverSignal readiness
 

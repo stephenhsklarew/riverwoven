@@ -339,7 +339,8 @@
 
   function totalSteps(river) { return river.years * 4; }
 
-  function step(st, river) {
+  /* quick: leave out scoring and the win check (used when trying many plans). */
+  function step(st, river, quick) {
     var ev = [];
     if (st.over) return ev;
     var P = prepare(river);
@@ -394,6 +395,7 @@
       });
       if (worst) ev.push({ type: 'bloom', node: worst.id, text: 'Blue-green algae bloom in ' + worst.name + '. The water is warm, still and full of nutrients.' });
     }
+    if (quick) { if (st.t >= totalSteps(river)) st.over = true; return ev; }
     var sc = score(st, river);
     if (W.season === (river.startSeason || 0)) st.history.push({ year: W.year, basin: sc.basin });
     var T = river.targets;
