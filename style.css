@@ -203,3 +203,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding:
   #modal { place-items: center; }
   .card { border-radius: 14px; }
 }
+
+/* dam demolition: the page jolts with the blast */
+#scenebox.boom { animation: boom 2.6s linear; }
+@keyframes boom { 0%, 42% { transform: none; } 44% { transform: translate(-6px, 4px) scale(1.012); } 48% { transform: translate(7px, -5px); } 53% { transform: translate(-5px, -3px); } 59% { transform: translate(4px, 3px); } 66% { transform: translate(-2px, 1px); } 75%, 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { #scenebox.boom { animation: none; } }

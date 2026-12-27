@@ -325,11 +325,12 @@
 
   /* ---------- the clock ---------- */
   function tick() {
-    var ev = E.step(G.st, R), W = E.when(R, G.st.t), win = false;
+    var ev = E.step(G.st, R), W = E.when(R, G.st.t), win = false, boom = null;
     ev.forEach(function (x) {
       x.when = W.year; if (x.type === 'win') win = true;
       if (x.type !== 'end') { G.news.unshift(x); toast(x.text, x.type, x.node); }
       if (x.type === 'fishkill' && x.node === G.sel) scene.event('fishkill');
+      if (x.type === 'dam' && x.node && !boom) boom = x.node;
     });
     G.news = G.news.slice(0, 40);
     if (W.season === 0) {
@@ -337,7 +338,12 @@
       if (G.yearSnap) { G.report = E.report(R, G.yearSnap, now, 5); G.report.span = 'in ' + (W.year - 1); }
       G.yearSnap = now;
     }
-    save(); render();
+    // a dam coming out is the big moment: go and watch it
+    var jump = boom && (boom !== G.sel || G.view !== 'now');
+    if (boom) { G.sel = boom; G.view = 'now'; if (G.speed > 1) setSpeed(1); }
+    save(); render(jump);
+    if (boom) { if (window.matchMedia('(max-width: 899px)').matches) $('scenebox').scrollIntoView({ block: 'start' });
+      scene.event('blast'); $('scenebox').classList.remove('boom'); void $('scenebox').offsetWidth; $('scenebox').classList.add('boom'); }
     if (win || G.st.over) { setSpeed(0); showSummary(); }
   }
   var lastT = 0;
