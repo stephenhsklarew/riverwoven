@@ -119,7 +119,8 @@ test('dam removal hurts downstream first and helps later (FR-10)', () => {
 
 test('drawing down in summer does more harm than in winter (FR-17)', () => {
   const w = E.newGame(R, 1), s = E.newGame(R, 1);
-  run(w, 1); run(s, 1); // now spring; "now" drains in summer
+  run(w, 3); run(s, 3); // now spring; "now" drains in summer
+  assert.strictEqual(E.when(R, w.t).seasonName, 'Spring');
   must(w, { type: 'remove_dam', node: 'irongate', dam: 'irongate', timing: 'winter' });
   must(s, { type: 'remove_dam', node: 'irongate', dam: 'irongate', timing: 'now' });
   let worstW = 0, worstS = 0, lowW = 99, lowS = 99;

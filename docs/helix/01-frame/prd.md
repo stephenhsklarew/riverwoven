@@ -8,9 +8,10 @@ kind: product
 
 # Product Requirements Document
 
-Status: draft 1, 2026-12-27. Scope is v1, "playable core loop". Decisions the
-owner has made are listed in the Decision Log at the end; everything else is
-a proposal until the Open Questions are answered.
+Status: draft 2, 2026-12-27. Scope is v1, "playable core loop", which is now
+built. Decisions the owner has made are listed in the Decision Log at the end.
+"As built" below records where the build settled something this document left
+open; those remain proposals until the owner confirms them.
 
 ## Summary
 
@@ -344,6 +345,25 @@ v1 is delivered when:
   no step that cannot be completed.
 - Every cause-and-effect rule in the model is written down with its
   real-world basis.
+
+## As Built (v1)
+
+Settled during the build, on the stated basis that the proposals stand unless
+the owner says otherwise.
+
+| Topic | As built |
+|-------|----------|
+| Network | The 16 nodes proposed in FR-1 |
+| Species | Chinook, coho, steelhead, Pacific lamprey, C'waam and Koptu (as one), redband trout; native plants, aquatic insects and wildlife as indexes; non-native species as one pressure |
+| Clock | Starts in summer 2000, so the bloom is the first thing seen; 160 seasonal steps to summer 2040 |
+| Targets | One per pillar, not one number: natural form 78, water quality 88, native community 60 |
+| Budget | $160M to start, $55M each winter, unspent money carries over |
+| Tribes | Named in "How real is this?" and in the sucker and lamprey notes; not modelled |
+| Analytics | None |
+| Difficulty | One setting |
+| FR-20 hatchery choice | Offered per reach, not per dam |
+| P1 items included | Yearly conditions, before/after view, first-game guide, species list, "How real is this?" |
+| Not yet verified | Play on a physical phone; the browser checks used emulated phone and laptop sizes |
 
 ## Decision Log
 

@@ -83,8 +83,8 @@
     return r < 0.2 ? 'wet' : r < 0.62 ? 'normal' : r < 0.88 ? 'dry' : 'drought';
   }
   function when(river, t) {
-    var s = ((t % 4) + 4) % 4;
-    return { season: s, seasonName: SEASONS[s], year: river.startYear + Math.floor(t / 4) };
+    var u = t + (river.startSeason || 0), s = ((u % 4) + 4) % 4;
+    return { season: s, seasonName: SEASONS[s], year: river.startYear + Math.floor(u / 4) };
   }
 
   /* ---------- derived structure ---------- */
@@ -395,7 +395,7 @@
       if (worst) ev.push({ type: 'bloom', node: worst.id, text: 'Blue-green algae bloom in ' + worst.name + '. The water is warm, still and full of nutrients.' });
     }
     var sc = score(st, river);
-    if (W.season === 0) st.history.push({ year: W.year, basin: sc.basin });
+    if (W.season === (river.startSeason || 0)) st.history.push({ year: W.year, basin: sc.basin });
     var T = river.targets;
     if (!st.won && sc.basin.form >= T.form && sc.basin.water >= T.water && sc.basin.life >= T.life) {
       st.won = true; st.wonAt = W.year;
@@ -463,7 +463,7 @@
     x.done[a.type] = (x.done[a.type] || 0) + 1;
     if (a.type === 'remove_dam') {
       var at = st.t + 1;
-      if (a.timing !== 'now') while (((at % 4) + 4) % 4 !== 0) at++;
+      if (a.timing !== 'now') while (when(river, at).season !== 0) at++;
       st.pending.push({ dam: a.dam, node: a.node, at: at });
     } else if (a.type === 'env_flow') x.diversion = Math.max(n.diversion * 0.25, x.diversion - n.diversion * 0.25);
     else if (a.type === 'plant') x.ripT = Math.min(0.95, x.ripT + 0.3);
@@ -513,24 +513,26 @@
       raw[n.id] = { riparian: x.riparian, flood: x.flood, marsh: x.marsh, runoff: x.runoff, diversion: x.diversion, invasive: x.invasive,
         hatch: x.hatch, res: reservoir(st, river, n.id), pop: JSON.parse(JSON.stringify(x.pop)), a: sc.nodes[n.id].annual };
     });
-    return { t: st.t, sc: sc, raw: raw, year: yearType(river, st.seed, when(river, st.t).year) };
+    // conditions are scored on the past year, so name the year the last summer fell in
+    return { t: st.t, sc: sc, raw: raw, year: yearType(river, st.seed, when(river, st.t - 2).year) };
   }
 
   function cause(river, id, part, up, b, a, B, A) {
     var n = prepare(river).byId[id], rb = b.raw[id], ra = a.raw[id];
     var hotter = YEAR_TYPES[a.year].temp > YEAR_TYPES[b.year].temp, drier = YEAR_TYPES[a.year].flow < YEAR_TYPES[b.year].flow;
     switch (part) {
-      case 'conn': return up ? 'A dam downstream is gone, so fish coming up from the ocean can reach this water.' : 'Fish passage got worse.';
+      case 'conn': return up ? 'A dam that blocked the way is gone, so fish coming up from the ocean can reach this water.' : 'Fish passage got worse.';
       case 'free': return 'The reservoir has drained and the river is flowing in its own channel again.';
       case 'flow': return ra.diversion < rb.diversion - 0.01 ? 'More water is being left in the river.' : up ? 'A wetter year: less of the river was taken for irrigation.' : 'In a dry year a bigger share of the river is taken for irrigation.';
-      case 'sed': return 'With the dam upstream gone, sand and gravel move down the river again and rebuild bars and spawning beds.';
+      case 'sed': return 'With the dam gone, sand and gravel move down the river again and rebuild bars and spawning beds.';
       case 'flood': return 'Reconnected floodplain and marsh are filling in.';
       case 'temp':
         if (!up) return hotter ? 'A hotter year warmed the water.' : ra.riparian < rb.riparian - 0.05 ? 'The drained reservoir bed is bare, with nothing to shade the water.' : drier ? 'Less water in the channel heats up faster.' : 'The climate is slowly warming, and nothing here is offsetting it.';
         if (ra.riparian > rb.riparian + 0.04) return 'The planted banks are growing up and shading the water.';
         if (ra.res < rb.res) return 'Without a reservoir sitting in the sun, the water stays cooler.';
         if (ra.diversion < rb.diversion - 0.01) return 'More water in the channel warms more slowly.';
-        return !hotter && YEAR_TYPES[a.year].temp < YEAR_TYPES[b.year].temp ? 'A cooler, wetter year.' : 'Cooler water is arriving from upstream.';
+        if (YEAR_TYPES[a.year].temp < YEAR_TYPES[b.year].temp) return 'A cooler, wetter year than the one before.';
+        return prepare(river).ups[id].length ? 'Cooler water is arriving from upstream.' : 'The water ran cooler than the year before.';
       case 'oxygen':
         if (!up) return ra.a.pulseMax > rb.a.pulseMax + 0.05 ? 'Mud from the drained reservoir used up oxygen as it passed.' : ra.a.Amax > rb.a.Amax ? 'More algae grew, and when algae die and rot they use up the oxygen.' : 'Warmer water holds less oxygen.';
         return ra.a.pulseMax < rb.a.pulseMax - 0.05 ? 'The sediment pulse has passed.' : ra.res < rb.res ? 'Moving water mixes with air; the still reservoir did not.' : 'Less algae is rotting in the water, so less oxygen is used up.';
@@ -540,7 +542,7 @@
         if (ra.runoff < rb.runoff - 0.03 || (ra.marsh || 0) > (rb.marsh || 0) + 0.03) return 'Less phosphorus is reaching the water here, so there is less to feed algae.';
         return 'Less phosphorus and algae are arriving from upstream.';
       case 'turb':
-        if (!up) return ra.a.pulseMax > rb.a.pulseMax + 0.02 ? 'Sediment released by dam removal upstream is passing through.' : 'Bare banks are washing into the river.';
+        if (!up) return ra.a.pulseMax > rb.a.pulseMax + 0.02 ? 'Mud released by dam removal is passing through.' : 'Bare banks are washing into the river.';
         return rb.a.pulseMax > ra.a.pulseMax + 0.02 ? 'The sediment released by dam removal has moved through and the water has cleared.' : 'Rooted banks are holding their soil.';
       case 'fish':
         var best = null, bd = 0;

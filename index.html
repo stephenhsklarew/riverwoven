@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>simRiver: restore the Klamath</title>
+<meta name="description" content="A river restoration sim. Start with the Klamath in 2000, dams in place, and bring it back.">
+<meta name="theme-color" content="#1c4f4a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand">
+    <h1>simRiver</h1>
+    <span class="river">Klamath River</span>
+  </div>
+  <div class="clock">
+    <span id="when"></span>
+    <span id="yeartype"></span>
+  </div>
+  <button class="stat" id="budgetBtn" data-info="budget"><span class="k">Budget</span><b id="budget"></b></button>
+  <div id="scores" aria-label="River health"></div>
+  <button id="menuBtn" class="ghost" aria-label="Menu">Menu</button>
+</header>
+
+<main>
+  <section id="mapcol" aria-label="Basin map">
+    <div id="mapbox"><svg id="map" viewBox="0 -12 1080 712" role="group" aria-label="Map of the Klamath basin"></svg>
+      <div class="legend"><span>Health</span><i class="ramp"></i><span class="lo">poor</span><span class="hi">good</span></div>
+    </div>
+    <div id="chips" role="list" aria-label="Reaches, upstream to downstream"></div>
+    <div id="news" aria-live="polite"></div>
+  </section>
+  <section id="detail" aria-label="Selected reach"></section>
+</main>
+
+<nav id="advance" aria-label="Advance time">
+  <button data-adv="1">Next season</button>
+  <button data-adv="4">1 year</button>
+  <button data-adv="20">5 years</button>
+</nav>
+
+<div id="modal" hidden><div class="scrim" data-close></div><div class="card" role="dialog" aria-modal="true"><div id="modalBody"></div></div></div>
+<p class="foot">Numbers are illustrative: directions and delays follow the real Klamath, sizes are approximate. <button class="link" data-open="real">How real is this?</button></p>
+
+<script src="js/engine.js"></script>
+<script src="js/klamath.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
