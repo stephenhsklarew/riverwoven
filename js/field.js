@@ -241,13 +241,21 @@
     }
     function nameOf(r, k) { var n = k; r.species.forEach(function (s) { if (s.sp === k) n = s.name; }); return n; }
     function axes(L, R, T, B) { line([[L, T], [L, B], [R, B]], 1.6, '#6a6458'); }
-    function chartDna(L, R, T, B, q, f, mini) {
-      axes(L, R, T, B); var th = lerp(B, T, 0.3), cyc = q * 40; ctx.setLineDash([6, 5]); line([[L, th], [R, th]], 1.5, '#a3432f'); ctx.setLineDash([]); if (!mini) { text('detection line', L + 8, th - 6, 12, '#a3432f'); text('copying cycle ' + Math.round(cyc) + ' of 40', (L + R) / 2, B + 26, 13, '#6a6458', 'center'); text('DNA signal', L - 30, T - 12, 13, '#6a6458'); }
-      var hits = 0; job.r.species.forEach(function (s, i) {
-        var pts = [], c = 0; for (; c <= cyc; c += 0.5) { var y = s.hit ? 1 / (1 + Math.exp(-(c - s.ct) * 0.55)) * 0.92 : 0; if (s.hit) y = Math.max(0.02, y * (c > s.ct - 14 ? 1 : 0)); pts.push([lerp(L, R - (mini ? 0 : 0), c / 40), lerp(B, T, Math.max(0.012 + 0.008 * Math.sin(c * 2 + i * 3), y))]); }
-        var col = FC[s.sp][s.sp === 'lamprey' ? 1 : 0]; if (pts.length > 1) line(pts, mini ? 1.6 : 3, col);
-        var shown = s.hit && cyc > s.ct - 1.2; if (!mini) { var ky = T + 8 + i * 21; disc(L + 20, ky, 5, col); text(s.name + (shown ? ': detected' : cyc >= 39.9 ? ': not detected' : ''), L + 32, ky + 5, f, shown ? '#1f5e56' : '#8a8474', 'left', shown ? 700 : 400, (R - L) * 0.62); }
+    function chartDna(L, R, T, B, q, f, mini) { // fish on one chart, invertebrates on the other
+      var r = job.r, fish = r.species.map(function (s) { return { name: s.name, hit: s.hit, ct: s.ct, col: FC[s.sp][s.sp === 'lamprey' ? 1 : 0] }; }), bugs = (r.bugs || []).map(function (b, i) { return { name: b.name, hit: b.hit, ct: b.ct, col: tolCol(b.tol), n: b.bottles, dash: i % 3 }; });
+      if (!bugs.length) return dna(L, R, T, B, q, f, mini, fish, 'Fish DNA');
+      if (R - L > 440 || mini) { var mid = (L + R) / 2, g = mini ? 8 : 24; dna(L, mid - g, T, B, q, f, mini, fish, 'Fish DNA'); dna(mid + g, R, T, B, q, f, mini, bugs, 'Invertebrate DNA'); }
+      else { var h = (B - T - 44) / 2; dna(L, R, T, T + h * 0.82, q, f, mini, fish, 'Fish DNA'); dna(L, R, T + h * 0.82 + 44, B, q, f, mini, bugs, 'Invertebrate DNA'); }
+    }
+    function dna(L, R, T, B, q, f, mini, list, title) {
+      axes(L, R, T, B); var th = lerp(B, T, 0.3), cyc = q * 40; ctx.setLineDash([6, 5]); line([[L, th], [R, th]], 1.5, '#a3432f'); ctx.setLineDash([]);
+      if (!mini) { text(title, L, T - 8, 14, '#2b3431', 'left', 700); text('detection line', R, th - 5, 11, '#a3432f', 'right'); if (B - T > 190) text('copying cycle ' + Math.round(cyc) + ' of 40', (L + R) / 2, B + 24, 12.5, '#6a6458', 'center'); }
+      var gap = Math.min(21, (B - T - 4) / list.length), px = Math.min(f, gap * 0.78);
+      list.forEach(function (s, i) {
+        var pts = []; for (var c = 0; c <= cyc; c += 0.5) { var y = s.hit && c > s.ct - 14 ? Math.max(0.02, 0.92 / (1 + Math.exp(-(c - s.ct) * 0.55))) : 0; pts.push([lerp(L, R, c / 40), lerp(B, T, Math.max(0.012 + 0.008 * Math.sin(c * 2 + i * 3), y))]); }
+        if (s.dash) ctx.setLineDash(s.dash === 1 ? [7, 4] : [2, 5]); if (pts.length > 1) line(pts, mini ? 1.4 : 2.4, s.col); ctx.setLineDash([]);
       });
+      if (!mini) list.forEach(function (s, i) { var up = s.hit && cyc > s.ct - 1.2, ky = T + gap * (i + 0.5), end = cyc >= 39.9; disc(L + 12, ky, Math.min(4.5, gap * 0.28), s.col); text(s.name + (up ? ': found' + (s.n ? ' in ' + s.n + ' of ' + job.r.bottles : '') : end ? ': not found' : ''), L + 22, ky + px * 0.36, px, up ? '#1f5e56' : '#8a8474', 'left', up ? 700 : 400, (R - L) * 0.66); });
     }
     function chartTemp(L, R, T, B, q, f, mini) {
       var r = job.r, lo = Math.min(r.T, r.limit) - 6, hi = Math.max(r.T, r.limit) + 6, Y = function (v) { return lerp(B, T, (v - lo) / (hi - lo)); }; axes(L, R, T, B);

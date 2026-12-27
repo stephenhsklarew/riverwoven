@@ -103,3 +103,25 @@ test('a saved game carries its monitoring and takes the same readings', () => {
   const b = JSON.parse(JSON.stringify(a)); run(a, 12); run(b, 12);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
 });
+
+test('eDNA covers invertebrates too: presence only, never false, and rougher than a hand count', () => {
+  const err = { pro: [], vol: [], macro: [] };
+  for (let seed = 1; seed <= 15; seed++) for (const n of R.nodes) for (const q of [0.1, 0.35, 0.6, 0.85]) for (const crew of ['pro', 'vol']) {
+    const st = game(seed); st.nodes[n.id].insects = q;
+    const r = must(M.start(st, R, n.id, 'edna', crew)).result;
+    assert.strictEqual(r.bugs.length, Object.keys(M.TAXA).length);
+    assert.ok(r.bugs.every((b) => !('n' in b)));
+    err[crew].push(Math.abs(r.index - q));
+    if (crew === 'pro') err.macro.push(Math.abs(must(M.start(st, R, n.id, 'macro', 'pro')).result.value - q));
+  }
+  const mean = (l) => l.reduce((a, b) => a + b, 0) / l.length, within = (l, e) => l.filter((x) => x <= e).length / l.length;
+  assert.ok(mean(err.macro) < mean(err.pro) && mean(err.pro) < mean(err.vol), [mean(err.macro), mean(err.pro), mean(err.vol)].join());
+  for (const c of ['pro', 'vol']) assert.ok(within(err[c], M.ERR.edna[c]) > 0.88, c + ' ' + within(err[c], M.ERR.edna[c]));
+  const clean = game(1); clean.nodes.salmon.insects = 1;
+  assert.ok(!must(M.start(clean, R, 'salmon', 'edna', 'pro')).result.bugs.find((b) => b.k === 'worm').hit);
+});
+
+test('eDNA does not overwrite a recent hand count of insects', () => {
+  const st = game(2); must(M.start(st, R, 'lower', 'macro', 'pro')); const v = st.mon.obs.lower.parts.insects.v;
+  must(M.start(st, R, 'lower', 'edna', 'pro')); assert.strictEqual(st.mon.obs.lower.parts.insects.v, v);
+});
