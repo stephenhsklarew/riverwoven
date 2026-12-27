@@ -19,6 +19,7 @@
   <div class="clock">
     <span id="when"></span>
     <span id="yeartype"></span>
+    <span class="seasontrack"><i id="seasonbar"></i></span>
   </div>
   <button class="stat" id="budgetBtn" data-info="budget"><span class="k">Budget</span><b id="budget"></b></button>
   <div id="scores" aria-label="River health"></div>
@@ -26,20 +27,31 @@
 </header>
 
 <main>
-  <section id="mapcol" aria-label="Basin map">
+  <section id="stage" aria-label="River view">
+    <div id="scenebox">
+      <canvas id="scene" aria-label="Animated view of the selected reach"></canvas>
+      <div class="scenetitle"><h2 id="reachName"></h2><p id="reachCap"></p></div>
+      <div class="seg" id="viewtoggle" role="tablist"><button role="tab" data-view="now">Now</button><button role="tab" data-view="start">In 2000</button></div>
+      <div id="toasts" aria-live="polite"></div>
+    </div>
+    <div id="tools" role="toolbar" aria-label="Restoration tools"></div>
+    <p id="toolhint"></p>
+  </section>
+  <section id="side">
     <div id="mapbox"><svg id="map" viewBox="0 -12 1080 712" role="group" aria-label="Map of the Klamath basin"></svg>
       <div class="legend"><span>Health</span><i class="ramp"></i><span class="lo">poor</span><span class="hi">good</span></div>
     </div>
     <div id="chips" role="list" aria-label="Reaches, upstream to downstream"></div>
-    <div id="news" aria-live="polite"></div>
+    <div id="detail" aria-label="Selected reach"></div>
   </section>
-  <section id="detail" aria-label="Selected reach"></section>
+  <section id="news" aria-live="polite"></section>
 </main>
 
-<nav id="advance" aria-label="Advance time">
-  <button data-adv="1">Next season</button>
-  <button data-adv="4">1 year</button>
-  <button data-adv="20">5 years</button>
+<nav id="timebar" aria-label="Time">
+  <button data-speed="0" aria-label="Pause" title="Pause (space)">❚❚</button>
+  <button data-speed="1" aria-label="Play" title="Play (1)">▶</button>
+  <button data-speed="2" aria-label="Fast" title="Fast (2)">▶▶</button>
+  <button data-speed="3" aria-label="Fastest" title="Fastest (3)">▶▶▶</button>
 </nav>
 
 <div id="modal" hidden><div class="scrim" data-close></div><div class="card" role="dialog" aria-modal="true"><div id="modalBody"></div></div></div>
@@ -47,6 +59,7 @@
 
 <script src="js/engine.js"></script>
 <script src="js/klamath.js"></script>
+<script src="js/scene.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>
