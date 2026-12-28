@@ -22,6 +22,7 @@ nothing else.
 - `js/engine.js`: the rules. River-independent, no screen code.
 - `js/klamath.js`: the Klamath as data: reaches, dams, starting values.
 - `js/monitor.js`: monitoring programs, readings and estimated scores.
+- `js/learn.js`: the restoration guide, one lesson per action.
 - `js/best.js`: finds the best plan for a finished game.
 - `js/field.js`: the animated fieldwork scenes.
 - `js/scene3d.js`: the 3D river view (three.js, vendored in `js/vendor/`).

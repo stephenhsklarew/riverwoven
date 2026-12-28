@@ -28,7 +28,7 @@ that have been found.
 | Water temperature | Temperature | Every season | $0.2M/yr | $0.1M/yr |
 | Water chemistry | Oxygen, nutrients, algae, clarity | Every season | $0.8M/yr | $0.35M/yr |
 | Macroinvertebrates | Aquatic insects | Fall | $0.6M/yr | $0.25M/yr |
-| eDNA samples | Which species are present | Fall | $0.5M/yr | $0.25M/yr |
+| eDNA samples | Which fish and invertebrate groups are present; rough stream health | Fall | $0.5M/yr | $0.25M/yr |
 | Fish survey | Species and numbers | Summer | $1.5M/yr | no |
 
 - **M1** A program takes a baseline reading when it starts, then repeats by
@@ -41,8 +41,12 @@ that have been found.
   mix that shifts from tolerant to sensitive groups as the true insect score
   rises. Volunteers put about 1 in 7 in the wrong group. The index is worked
   out from the counts by pollution tolerance, not read from the model.
-- **M5** eDNA detection chance rises with abundance. It reports presence, never
-  numbers. The model has no false detections (a simplification).
+- **M5** eDNA covers native fish, yellow perch and the 11 invertebrate groups.
+  Detection chance rises with abundance. It reports presence, never numbers.
+  Invertebrates are looked for in 6 replicate bottles (3 for volunteers); how
+  many bottles each group turns up in gives a stream health estimate good to
+  about 15 points (20 for volunteers), against 10 for a professional hand count.
+  It does not replace a recent, more accurate hand count. The model has no false detections (a simplification).
 - **M6** Every five years a free basin-wide review gives a rough estimate of
   every hidden part, so an unmonitored basin is vague, not blank.
 - **M7** Readings go stale: their error grows each year without a new one.

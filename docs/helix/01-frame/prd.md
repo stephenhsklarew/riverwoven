@@ -273,6 +273,12 @@ Rules in [FEAT-002](features/FEAT-002-monitoring.md).
   what the player's actions contributed.
 - **FR-28** — Progress saves automatically in the browser and resumes on
   return. The player can start a new game.
+- **FR-42** — Every restoration action has a lesson
+  ([FEAT-004](features/FEAT-004-restoration-guide.md)): what it is, a before and
+  after picture, why it works, what it helps, how long it takes, its trade-off,
+  where it works best, how to measure it, and what happened on the real
+  Klamath. A summary shows when the tool is picked; the full guide opens from
+  the toolbar or the menu, for any action, whether or not it can be used here.
 - **FR-39** — When the game ends, a full-screen splash shows the player's results
   and offers a new game.
 - **FR-40** — The splash shows the best result found for that same game, with the

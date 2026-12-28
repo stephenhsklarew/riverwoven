@@ -26,15 +26,15 @@
       desc: 'Bottled samples and a probe: oxygen, phosphorus, algae and clarity.' },
     macro: { name: 'Macroinvertebrates', icon: '🪲', season: 3, pro: 0.6, vol: 0.25, parts: ['insects'],
       desc: 'Kick up the river bed, catch what drifts into a net, then sort and count it. Which insects live here shows how healthy the water has been for months.' },
-    edna: { name: 'eDNA samples', icon: '🧬', season: 3, pro: 0.5, vol: 0.25, parts: [],
-      desc: 'Fish shed DNA into the water. Filter a few litres and a lab can say which species are here, even rare ones. It cannot say how many.' },
+    edna: { name: 'eDNA samples', icon: '🧬', season: 3, pro: 0.5, vol: 0.25, parts: ['insects'],
+      desc: 'Fish, insects and other river animals shed DNA into the water. Filter a few litres and a lab can say which are here, even rare ones. It cannot count them, so it is a rougher guide to stream health than a hand-sorted sample.' },
     fish: { name: 'Fish survey', icon: '🐟', season: 2, pro: 1.5, vol: null, parts: ['fish'],
       desc: 'A licensed crew sweeps a net through the reach, then identifies, measures and releases every fish. The only way to know how many there are.' }
   };
   /* Parts of the score nobody can see from the bank, and what measures them. */
   var HIDDEN = { flow: 'flow', temp: 'temp', oxygen: 'chem', algae: 'chem', turb: 'chem', insects: 'macro', fish: 'fish' };
   // half-width of the likely error on a 0-1 scale
-  var ERR = { flow: { pro: 0.05 }, temp: { pro: 0.05, vol: 0.11 }, chem: { pro: 0.06, vol: 0.14 }, macro: { pro: 0.1, vol: 0.18 }, fish: { pro: 0.12 } };
+  var ERR = { flow: { pro: 0.05 }, temp: { pro: 0.05, vol: 0.11 }, chem: { pro: 0.06, vol: 0.14 }, macro: { pro: 0.1, vol: 0.18 }, edna: { pro: 0.15, vol: 0.2 }, fish: { pro: 0.12 } };
   var REVIEW_ERR = 0.2;
 
   /* Macroinvertebrates. tol: pollution tolerance, 0 (needs clean water) to 10.
@@ -55,6 +55,16 @@
   var TX = Object.keys(TAXA), MEAN_CLEAN = 0, MEAN_POOR = 0;
   TX.forEach(function (k) { var s = (10 - TAXA[k].tol) / 10; MEAN_CLEAN += s * TAXA[k].clean; MEAN_POOR += s * TAXA[k].poor; });
   var MISLABEL = 0.14; // share of organisms volunteers put in the wrong group
+
+  /* eDNA filters several bottles; a group can turn up in some and not others. */
+  var BOTTLES = { pro: 6, vol: 3 }, CATCH = 14;
+  function bugChance(k, q) { return 1 - Math.exp(-((1 - q) * TAXA[k].poor + q * TAXA[k].clean) * CATCH); }
+  /* The insect score that best explains how many bottles each group was in. */
+  function fromBottles(hits, n) {
+    var best = 0.5, top = -Infinity;
+    for (var i = 0; i <= 50; i++) { var q = i / 50, L = 0; TX.forEach(function (k) { var p = clamp(bugChance(k, q), 0.004, 0.996); L += hits[k] * Math.log(p) + (n - hits[k]) * Math.log(1 - p); }); if (L > top) { top = L; best = q; } }
+    return best;
+  }
 
   /* Repeatable randomness, so a saved game replays the same readings. */
   function rng(seed) {
@@ -202,8 +212,16 @@
         else if (!was || was.how !== 'count' || c.st.t - was.t >= 8) sawFish(c, sp, 0, 'dna');
       });
       list.push({ sp: 'perch', name: 'Yellow perch (non-native)', hit: c.x.invasive > 0.12, ct: 32 - 8 * c.x.invasive });
-      c.res.species = list; c.res.value = hits.length / c.n.species.length;
-      c.res.headline = hits.length + ' of ' + c.n.species.length + ' native species detected';
+      var q = clamp(c.x.insects), bugs = [], got = {}, nb = 0, nB = BOTTLES[c.vol ? 'vol' : 'pro'];
+      TX.forEach(function (t) {
+        var p = bugChance(t, q), m = 0; for (var i = 0; i < nB; i++) if (c.r() < p) m++; got[t] = m; var hit = m > 0; if (hit) nb++;
+        bugs.push({ k: t, name: TAXA[t].name, tol: TAXA[t].tol, hit: hit, bottles: m, ct: hit ? 35 - 9 * p + gauss(c.r) * 0.7 : 0 });
+      });
+      var e = c.vol ? ERR.edna.vol : ERR.edna.pro, idx = fromBottles(got, nB), cur = c.o.parts.insects;
+      if (errorOf(cur, c.st.t) > e || cur.src === 'edna' || cur.src === 'review') noted(c, 'insects', idx, e); // a recent hand count is better
+      c.res.bugs = bugs; c.res.bottles = nB; c.res.index = idx; c.res.err = e;
+      c.res.species = list; c.res.value = (hits.length + nb) / (c.n.species.length + TX.length);
+      c.res.headline = hits.length + ' of ' + c.n.species.length + ' native fish and ' + nb + ' of ' + TX.length + ' invertebrate groups detected';
     },
     fish: function (c) {
       var list = [], total = 0, est = 0;
