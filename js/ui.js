@@ -670,18 +670,28 @@
     }).catch(function () {});
     loadReleases().catch(function () {});
   }
+  var releaseMarkdown = window.markdownit({ html: false }).disable('image');
+  releaseMarkdown.core.ruler.push('release_heading_levels', function (state) {
+    state.tokens.forEach(function (token) {
+      if (token.type === 'heading_open' || token.type === 'heading_close') {
+        token.tag = 'h' + Math.min(6, Math.max(4, Number(token.tag[1]) + 2));
+      }
+    });
+  });
   function showReleaseNotes() {
     modal('<h2>Release notes</h2><div id="releaseNotes"><p role="status">Loading GitHub releases…</p></div>' +
-      '<div class="btns"><a class="link" href="' + releasesUrl + '" target="_blank" rel="noopener noreferrer">View on GitHub</a><button data-close>Done</button></div>');
+      '<div class="btns"><a class="dialog-link" href="' + releasesUrl + '" target="_blank" rel="noopener noreferrer">View on GitHub</a><button data-close>Done</button></div>');
     modalTrigger = $('releaseBtn');
     var notes = $('releaseNotes');
     loadReleases().then(function (releases) {
       if (!notes.isConnected) return;
       notes.innerHTML = releases.length ? releases.map(function (release) {
-        var tag = esc(release.tag_name), title = release.name && release.name !== release.tag_name ? tag + ' · ' + esc(release.name) : tag;
+        var name = release.name || release.tag_name;
+        var title = name === release.tag_name || name.endsWith(' ' + release.tag_name) ? name : release.tag_name + ' · ' + name;
         var date = new Date(release.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
-        return '<article class="release-entry"><h3>' + title + '</h3><time datetime="' + esc(release.published_at) + '">' + date + '</time>' +
-          '<p class="release-copy">' + esc((release.body || '').trim() || 'No notes were provided for this release.') + '</p></article>';
+        var copy = releaseMarkdown.render((release.body || '').trim() || 'No notes were provided for this release.');
+        return '<article class="release-entry"><h3>' + esc(title) + '</h3><time datetime="' + esc(release.published_at) + '">' + date + '</time>' +
+          '<div class="release-copy">' + copy + '</div></article>';
       }).join('') : '<p role="status">No GitHub releases have been published yet.</p>';
     }).catch(function () {
       if (notes.isConnected) notes.innerHTML = '<p role="status">Couldn’t load the release notes. Try again or view them on GitHub.</p>';

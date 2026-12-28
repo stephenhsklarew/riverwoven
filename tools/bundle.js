@@ -3,15 +3,15 @@
 const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const dataUrl = (file, type) => 'data:' + type + ';base64,' + fs.readFileSync(path.join(root, file)).toString('base64');
-const fontLicenses = ['fonts/geist-OFL.txt', 'fonts/source-serif-4-OFL.txt'].map(read).join('\n');
+const bundledLicenses = ['fonts/geist-OFL.txt', 'fonts/source-serif-4-OFL.txt', 'js/vendor/markdown-it.LICENSE'].map(read).join('\n');
 const css = read('style.css').replace(/url\("(fonts\/[\w-]+\.woff2)"\)/g, (match, file) => 'url("' + dataUrl(file, 'font/woff2') + '")');
 let html = read('index.html');
 const version = 'v' + JSON.parse(read('package.json')).version;
 html = html.replace('id="releaseBtn"', 'id="releaseBtn" data-local-version="' + version + '"');
 html = html.replace('src="riverwoven-logo.svg"', () => 'src="' + dataUrl('riverwoven-logo.svg', 'image/svg+xml') + '"');
 html = html.replace('href="icon.svg"', () => 'href="' + dataUrl('icon.svg', 'image/svg+xml') + '"');
-html = html.replace(/<link rel="stylesheet" href="style.css">/, () => '<style>\n/*\n' + fontLicenses + '*/\n' + css + '</style>');
-html = html.replace(/<script src="(js\/[\w.\/]+)"><\/script>/g, (match, file) => {
+html = html.replace(/<link rel="stylesheet" href="style.css">/, () => '<style>\n/*\n' + bundledLicenses + '*/\n' + css + '</style>');
+html = html.replace(/<script src="(js\/[\w.\/-]+)"><\/script>/g, (match, file) => {
   const source = read(file).replace(/'(images\/organisms\/[\w-]+\.webp)'/g, (asset, photo) => "'" + dataUrl(photo, 'image/webp') + "'");
   return '<script>\n' + source.replace(/<\/script/g, '<\\/script') + '</script>';
 });
