@@ -284,7 +284,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
       var ph = t < T_RIVER ? 0 : t < T_RIVER + T_BIN ? 1 : 2;
       if (ph === 0) river(t / T_RIVER, t); else if (ph === 1) tip((t - T_RIVER) / T_BIN, t); else work(Math.min(t - T_RIVER - T_BIN, job.work), t);
-      if (ph !== job.ph) { job.ph = ph; if (job.o.onPhase) job.o.onPhase(LINES[job.r.method][ph], ph); }
+      if (ph !== job.ph) { job.ph = ph; if (job.o.onPhase) job.o.onPhase(LINES[job.r.method][ph], ph, [T_RIVER, T_BIN, job.work][ph] / job.rate); }
       var edge = Math.min(Math.abs(t - T_RIVER), Math.abs(t - T_RIVER - T_BIN)); if (edge < 0.18) { ctx.fillStyle = 'rgba(255,253,248,' + (1 - edge / 0.18) + ')'; ctx.fillRect(0, 0, W, H); }
       if (!job.done && t >= T_RIVER + T_BIN + job.work) { job.done = true; if (job.o.onDone) job.o.onDone(job.r); if (!job) return; }
       if (job.done && job.o.still) return;

@@ -287,6 +287,8 @@ Rules in [FEAT-002](features/FEAT-002-monitoring.md).
   and in which year.
 - **FR-43** — The game follows the usability and access rules in
   [FEAT-005](features/FEAT-005-usability-and-access.md).
+- **FR-44** — The game has steady river sound, fieldwork sounds and a volume
+  control ([FEAT-006](features/FEAT-006-sound.md)).
 
 ### Subsystem: Data model and RiverSignal readiness
 
