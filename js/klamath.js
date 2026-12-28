@@ -168,7 +168,7 @@
       coast: [[60, 0], [48, 120], [66, 250], [62, 330], [80, 430], [70, 560], [96, 700]],
       stateLine: 212,
       places: [
-        { name: 'Pacific Ocean', x: 8, y: 300, cls: 'sea' },
+        { name: 'Pacific Ocean', x: 34, y: 406, cls: 'sea', rotate: -90 },
         { name: 'OREGON', x: 150, y: 198, cls: 'state' },
         { name: 'CALIFORNIA', x: 150, y: 236, cls: 'state' }
       ]

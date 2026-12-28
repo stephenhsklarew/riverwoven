@@ -141,16 +141,33 @@
   function setSpeed(s) { if (G.st.over) s = 0; G.speed = s; if (s) G.lastSpeed = s; if (!s) G.acc = 0; renderSpeed(); }
 
   /* ---------- map: built once, then updated in place ---------- */
-  function pathD(pts) { return pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0] + ' ' + p[1]; }).join(' '); }
+  var MAP_LANDMARKS = ['sprague', 'ukl', 'shasta', 'middle', 'trinity', 'lower'];
+  var MAP_LABELS = { sprague: 'Sprague', williamson: 'Williamson', boyle: 'J.C. Boyle', copco: 'Copco', irongate: 'Iron Gate' };
+  function pathD(points) {
+    return points.reduce(function (path, end, index) {
+      if (!index) return 'M' + end.join(' ');
+      var start = points[index - 1], prior = points[Math.max(0, index - 2)], next = points[Math.min(points.length - 1, index + 1)];
+      var control = [start[0] + (end[0] - prior[0]) / 8, start[1] + (end[1] - prior[1]) / 8,
+        end[0] - (next[0] - start[0]) / 8, end[1] - (next[1] - start[1]) / 8];
+      return path + ' C' + control.concat(end).join(' ');
+    }, '');
+  }
   function buildMap() {
-    var m = R.map, h = '';
-    h += '<rect x="0" y="-12" width="1080" height="712" class="land"/>';
-    h += '<path class="sea" d="M0 -12 L60 -12 ' + m.coast.map(function (p) { return 'L' + p[0] + ' ' + p[1]; }).join(' ') + ' L0 700 Z"/>';
+    var m = R.map, coast = m.coast.map(function (p) { return 'L' + p.join(' '); }).join(' '), h = '';
+    h += '<defs><linearGradient id="map-land-wash" x2="0" y2="1"><stop stop-color="#edf0df"/><stop offset="1" stop-color="#dce8dc"/></linearGradient>' +
+      '<linearGradient id="map-water-wash"><stop stop-color="#a8c6d0"/><stop offset="1" stop-color="#c8dce0"/></linearGradient></defs>';
+    h += '<rect x="0" y="-12" width="1080" height="712" fill="url(#map-land-wash)"/>';
+    h += '<path fill="url(#map-water-wash)" d="M0 -12 L60 -12 ' + coast + ' L0 700 Z"/>';
+    h += '<path class="map-coast" d="M60 -12 ' + coast + '"/>';
     h += '<line class="stateline" x1="60" x2="1080" y1="' + m.stateLine + '" y2="' + m.stateLine + '"/>';
-    m.places.forEach(function (p) { h += '<text class="place ' + p.cls + '" x="' + p.x + '" y="' + p.y + '">' + p.name + '</text>'; });
+    m.places.forEach(function (p) {
+      var rotation = p.rotate ? ' text-anchor="middle" transform="rotate(' + p.rotate + ' ' + p.x + ' ' + p.y + ')"' : '';
+      h += '<text class="place ' + p.cls + '" x="' + p.x + '" y="' + p.y + '"' + rotation + '>' + esc(p.name) + '</text>';
+    });
+    h += '<g class="map-north" transform="translate(127 30)" aria-hidden="true"><text x="0" y="17" text-anchor="middle">N</text><path d="M0 29 L-10 56 L0 50 L10 56 Z"/></g>';
     R.nodes.forEach(function (n, ni) {
       var d = pathD(n.path), wide = n.type === 'main' ? 15 : n.type === 'lake' ? 12 : 9;
-      h += '<g class="node" data-node="' + n.id + '" tabindex="0" role="button">';
+      h += '<g class="node" data-node="' + n.id + '" tabindex="0" role="button"><title>' + esc(n.name) + '</title>';
       if (n.lake) {
         h += '<ellipse class="halo" cx="' + n.lake[0] + '" cy="' + n.lake[1] + '" rx="' + (n.lake[2] + 8) + '" ry="' + (n.lake[3] + 8) + '" stroke-width="3"/>';
         h += '<ellipse class="lakefill fillc" cx="' + n.lake[0] + '" cy="' + n.lake[1] + '" rx="' + n.lake[2] + '" ry="' + n.lake[3] + '"/>';
@@ -174,7 +191,8 @@
       });
     });
     R.nodes.forEach(function (n) {
-      h += '<text class="lbl" data-lbl="' + n.id + '" x="' + n.label[0] + '" y="' + n.label[1] + '" text-anchor="' + (n.label[2] || 'start') + '">' + esc(n.name.replace(' and Klamath Project', '').replace(' and wetlands', '').replace(' and estuary', '')) + '</text>';
+      var label = MAP_LABELS[n.id] || n.name.replace(' and Klamath Project', '').replace(' and wetlands', '').replace(' and estuary', '');
+      h += '<text class="lbl" data-lbl="' + n.id + '" data-node="' + n.id + '" aria-hidden="true" x="' + n.label[0] + '" y="' + n.label[1] + '" text-anchor="' + (n.label[2] || 'start') + '">' + esc(label) + '</text>';
     });
     R.nodes.forEach(function (n) { // how many monitoring programs run here
       var c = n.lake ? [n.lake[0], n.lake[1]] : n.path[Math.floor((n.path.length - 1) / 2)], d = n.lake ? c : n.path[Math.floor((n.path.length - 1) / 2) + 1], x = (c[0] + d[0]) / 2, y = (c[1] + d[1]) / 2;
@@ -188,9 +206,11 @@
     $('mapbox').classList.toggle('armed', armed);
     R.nodes.forEach(function (n) {
       var g = $('map').querySelector('g.node[data-node="' + n.id + '"]'), s = sc.nodes[n.id], x = G.st.nodes[n.id], col = health(s.overall);
+      var selected = n.id === G.sel;
       var can = armed && (mon ? !M.find(G.st, n.id, G.method) : usable(G.tool, n.id).ok.length > 0);
-      g.setAttribute('class', 'node' + (n.id === G.sel ? ' sel' : '') + (armed ? (can ? ' can' : ' cant') : '') + (E.slack(G.st, R, n.id) ? ' still' : '') + (x.w.pulse > 0.15 ? ' muddy' : ''));
+      g.setAttribute('class', 'node' + (selected ? ' sel' : '') + (armed ? (can ? ' can' : ' cant') : '') + (E.slack(G.st, R, n.id) ? ' still' : '') + (x.w.pulse > 0.15 ? ' muddy' : ''));
       g.setAttribute('aria-label', n.name + ', health ' + Math.round(s.overall));
+      g.setAttribute('aria-pressed', String(selected));
       var f = g.querySelector('.fillc'), r = g.querySelector('.strokec');
       if (f) f.setAttribute('fill', col); if (r) r.setAttribute('stroke', col);
       var sea = ['chinook', 'coho', 'steelhead', 'lamprey'].filter(function (sp) { return n.species.indexOf(sp) >= 0; });
@@ -198,7 +218,7 @@
       var eye = $('map').querySelector('[data-eye="' + n.id + '"]'), np = G.st.mon.programs.filter(function (p) { return p.node === n.id; }).length;
       eye.style.display = np ? '' : 'none'; eye.querySelector('text').textContent = np;
       Array.prototype.forEach.call(g.querySelectorAll('.mfish'), function (c, i) { c.style.display = mean > [0.02, 0.2, 0.45][i] ? '' : 'none'; });
-      $('map').querySelector('[data-lbl="' + n.id + '"]').setAttribute('class', 'lbl' + (n.id === G.sel ? ' sel' : ''));
+      $('map').querySelector('[data-lbl="' + n.id + '"]').setAttribute('class', 'lbl' + (MAP_LANDMARKS.indexOf(n.id) >= 0 ? ' landmark' : '') + (selected ? ' sel' : ''));
       var chip = $('chips').querySelector('[data-node="' + n.id + '"]');
       chip.className = 'chip' + (n.id === G.sel ? ' sel' : '') + (armed ? (can ? ' can' : ' cant') : '');
       chip.firstChild.style.background = col;
