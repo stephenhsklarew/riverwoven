@@ -1,4 +1,4 @@
-# simRiver
+# RiverWoven
 
 A river restoration sim. It is the summer of 2000 on the Klamath: four dams
 block the river and the lake turns green every year. You have 40 years and a
@@ -7,8 +7,8 @@ community.
 
 ## Play
 
-Open `index.html` from any static web server (for example GitHub Pages, or
-`python3 -m http.server` in this folder). There is nothing to build.
+Play [RiverWoven on GitHub Pages](https://stephenhsklarew.github.io/riverwoven/),
+or serve `index.html` locally with `python3 -m http.server`. There is nothing to build.
 
 `npm run bundle` writes `dist/simriver.html`, the whole game in one file.
 

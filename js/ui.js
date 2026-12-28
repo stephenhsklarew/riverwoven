@@ -628,8 +628,8 @@
     modal('<h2>Start a new game?</h2><p class="dialog-notice">Starting over replaces your current save and clears your progress on this river.</p>' +
       '<div class="btns"><button class="alt" data-close data-initial-focus>Keep playing</button><button data-open="newyes">Start new game</button></div>', 'compact');
   }
-  var releasesUrl = 'https://github.com/stephenhsklarew/simriver/releases';
-  var releasesApi = 'https://api.github.com/repos/stephenhsklarew/simriver/releases?per_page=100';
+  var releasesUrl = 'https://github.com/stephenhsklarew/riverwoven/releases';
+  var releasesApi = 'https://api.github.com/repos/stephenhsklarew/riverwoven/releases?per_page=100';
   var releaseRequest, latestRelease;
   function fetchReleasePage(page, releases) {
     return fetch(releasesApi + '&page=' + page).then(function (response) {
