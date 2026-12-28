@@ -491,3 +491,13 @@ button.crew:hover:not(:disabled) { background: #e3f0ec; } .crew span { color: va
   .tool { flex: 1 1 0; min-width: 0; padding: 6px 3px 5px; } .tool .nm { white-space: normal; text-align: center; }
 }
 @container (max-width: 469px) { .lbl { font-size: 38px; stroke-width: 7px; } }
+
+/* sound */
+#soundBtn { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; align-self: stretch; padding: 4px 8px; } #soundBtn path:not(:first-child) { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#soundBtn .waves-off, #soundBtn.off .waves-on { display: none; } #soundBtn.off .waves-off { display: inline; }
+#volume { position: absolute; z-index: 4; right: 10px; top: 96px; padding: 6px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 18px rgba(11,20,16,.3); } #volume[hidden] { display: none; }
+.volume { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 16px; } .volume label { font-weight: 600; } .volume input { flex: 1 1 120px; min-width: 90px; width: 130px; height: 44px; margin: 0; accent-color: var(--teal); } .volume output { width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.volume button { flex: none; min-width: 84px; min-height: 44px; border: 1px solid var(--teal); border-radius: 8px; background: var(--panel); color: var(--deep); font-weight: 600; }
+@media (max-width: 899px) { #volume { top: auto; bottom: 64px; left: 10px; } }
+@media (max-width: 359px) { #cams { left: 6px; right: 6px; justify-content: flex-end; gap: 2px; } #cams button { padding: 5px 6px; } }
+@media (max-width: 380px) { #volume { padding: 4px 8px; } #volume .volume { gap: 6px; } #volume .volume input { min-width: 60px; width: 60px; } #volume .volume button { min-width: 76px; } }

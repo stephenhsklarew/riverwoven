@@ -39,10 +39,17 @@
   function bandOf(q) { var a = band(Math.round(q.lo)), b = band(Math.round(q.hi)); return a === b ? a : a + ' to ' + b; }
 
   /* Settings kept on this device, apart from the saved game. */
-  var SET_KEY = 'riverwoven.settings', S = { still: window.matchMedia('(prefers-reduced-motion: reduce)').matches, keys: true };
-  try { var kept = JSON.parse(localStorage.getItem(SET_KEY)) || {}; ['still', 'keys'].forEach(function (k) { if (typeof kept[k] === 'boolean') S[k] = kept[k]; }); } catch (e) { /* defaults */ }
+  var SET_KEY = 'riverwoven.settings', S = { still: window.matchMedia('(prefers-reduced-motion: reduce)').matches, keys: true, mute: false, vol: 60 };
+  try { var kept = JSON.parse(localStorage.getItem(SET_KEY)) || {}; ['still', 'keys', 'mute'].forEach(function (k) { if (typeof kept[k] === 'boolean') S[k] = kept[k]; }); if (kept.vol >= 0 && kept.vol <= 100) S.vol = +kept.vol; } catch (e) { /* defaults */ }
+  var NOISE = window.RiverWovenSound ? window.RiverWovenSound.create() : { river: Function(), work: Function(), endWork: Function(), result: Function(), event: Function(), set: Function() };
+  function applySound() {
+    var off = S.mute || !S.vol; NOISE.set(S.vol / 100, S.mute);
+    $('soundBtn').classList.toggle('off', off); $('soundBtn').setAttribute('aria-label', 'Sound, ' + (off ? 'off' : S.vol + '%'));
+    document.querySelectorAll('.volume').forEach(function (v) { v.querySelector('input').value = S.vol; v.querySelector('output').textContent = off ? 'Off' : S.vol + '%'; var b = v.querySelector('[data-mute]'); b.textContent = S.mute ? 'Unmute' : 'Mute'; b.setAttribute('aria-pressed', String(S.mute)); });
+  }
+  function volumeHtml(id) { return '<div class="volume"><label for="' + id + '">Volume</label><input type="range" id="' + id + '" min="0" max="100" step="5" data-vol><output for="' + id + '"></output><button data-mute>Mute</button></div>'; }
   function applyStill() { scene.setStill(S.still); document.body.classList.toggle('still', S.still); $('stillBtn').setAttribute('aria-pressed', String(S.still)); }
-  function setSetting(k, v) { S[k] = v; try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) { /* this visit only */ } applyStill(); }
+  function setSetting(k, v) { S[k] = v; try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) { /* this visit only */ } applyStill(); applySound(); }
   function phone() { return window.matchMedia('(max-width: 899px)').matches; }
 
   /* ---------- explanations (PRD FR-23) ---------- */
@@ -280,7 +287,7 @@
   }
   function renderScene(snap) {
     var n = P.byId[G.sel], old = G.view === 'start', v = viewOf(n, old ? startSt() : G.st, G.view);
-    scene.set(v, snap);
+    scene.set(v, snap); NOISE.river({ flow: v.flowRel, slack: v.slack, wild: v.wild, season: v.season });
     $('reachName').textContent = n.name;
     $('reachCap').textContent = v.caption;
     Array.prototype.forEach.call(document.querySelectorAll('#viewtoggle button'), function (b) { tabState(b, b.dataset.view === G.view); });
@@ -362,7 +369,7 @@
   function undoNote() { var u = topUndo(); return u && (G.mode === 'monitor' ? !G.method : G.tool === 'inspect') ? '<p class="undoline"><button class="undo" data-undo>Undo ' + esc(u.short) + '</button> <span>until the season ends</span></p>' : ''; }
   function undoLast() {
     var u = topUndo(); if (!u) return;
-    G.undo.pop();
+    G.undo.pop(); NOISE.event('undo');
     if (u.stopped) { M.resume(G.st, u.stopped); toast(M.METHODS[u.stopped.method].name + ' is running again.', 'mon'); }
     else {
       var r = E.unact(G.st, u.mark, u.cost); if (!r.ok) return toast(r.why, 'warn');
@@ -452,10 +459,10 @@
     var m = M.METHODS[res.method]; fieldRes = res;
     $('field').hidden = false; $('field').className = mini ? 'mini' : ''; $('fieldResult').hidden = true; $('fieldSkip').hidden = mini; G.holding = !mini;
     $('fieldTitle').textContent = m.name + ', ' + res.nodeName + ', ' + res.seasonName.toLowerCase() + ' ' + res.year;
-    field.play(res, { mini: mini, still: S.still, view: fieldView(res), onPhase: function (s) { $('fieldStep').textContent = (res.crew === 'vol' ? 'Citizen scientists: ' : '') + s; }, onDone: function () { if (mini) closeField(); else fieldDone(res); } }); fieldFrom = document.activeElement;
+    field.play(res, { mini: mini, still: S.still, view: fieldView(res), onPhase: function (s, ph, secs) { if (!S.still) NOISE.work(res.method, ph, secs, mini); $('fieldStep').textContent = (res.crew === 'vol' ? 'Citizen scientists: ' : '') + s; }, onDone: function () { NOISE.result(mini); if (mini) closeField(); else fieldDone(res); } }); fieldFrom = document.activeElement;
     if (!mini && phone()) $('scenebox').scrollIntoView({ block: 'start' });
   }
-  function closeField() { if (field) field.stop(); if ($('field').contains(document.activeElement)) (fieldFrom && fieldFrom.isConnected && fieldFrom !== document.body ? fieldFrom : $('sheet').hidden ? $('menuBtn') : $('sheetTitle')).focus({ preventScroll: true }); fieldRes = null; G.holding = false; $('field').hidden = true; $('fieldResult').hidden = true; }
+  function closeField() { NOISE.endWork(); if (field) field.stop(); if ($('field').contains(document.activeElement)) (fieldFrom && fieldFrom.isConnected && fieldFrom !== document.body ? fieldFrom : $('sheet').hidden ? $('menuBtn') : $('sheetTitle')).focus({ preventScroll: true }); fieldRes = null; G.holding = false; $('field').hidden = true; $('fieldResult').hidden = true; }
   function meter(v, e, words) { var lo = E.clamp(v - e) * 100, hi = E.clamp(v + e) * 100; return '<div class="meter"><span class="track"><i class="band" style="left:' + lo + '%;width:' + (hi - lo) + '%"></i><i class="pin" style="left:' + E.clamp(v) * 100 + '%"></i></span><span class="ends"><span>' + words[0] + '</span><span>' + words[1] + '</span></span></div>'; }
   function fieldDone(res) {
     var h = '', m = M.METHODS[res.method], p = G.st.mon.programs.filter(function (q) { return q.id === res.id; })[0], vol = res.crew === 'vol';
@@ -519,7 +526,7 @@
     G.undo = G.undo.filter(function (u) { return u.t === G.st.t; }); G.undo.push({ t: G.st.t, mark: m, cost: r.cost, pop: pop, uid: uid, short: (type === 'remove_dam' ? 'dam removal' : E.ACTIONS[type].label.toLowerCase()) + ', ' + money(r.cost) + ' back' });
     if (G.coach && G.coach < 4) G.coach = 4;
     toast(text + '  −' + money(r.cost), 'act');
-    scene.event('act');
+    scene.event('act'); NOISE.event('act');
     save(); render();
   }
 
@@ -744,7 +751,7 @@
     var jump = boom && (boom !== G.sel || G.view !== 'now');
     if (boom) { G.sel = boom; G.view = 'now'; if (G.speed > 1) setSpeed(1); }
     save(); render(jump);
-    if (boom) { if (phone()) $('scenebox').scrollIntoView({ block: 'start' });
+    if (boom) { NOISE.event(S.still ? 'blast-now' : 'blast'); if (phone()) $('scenebox').scrollIntoView({ block: 'start' });
       if (!S.still) { scene.event('blast'); $('scenebox').classList.remove('boom'); void $('scenebox').offsetWidth; $('scenebox').classList.add('boom'); } }
     if (mini && !S.still && !boom && !win && !G.st.over && G.speed === 1 && $('field').hidden) showField(mini, true);
     if (win || G.st.over) { closeField(); setSpeed(0); showSummary(); }
@@ -824,13 +831,14 @@
       '<button class="menu-close" data-close aria-label="Close menu">×</button></header>' +
       '<nav class="menu" aria-label="Game menu"><button data-open="summary">Progress so far</button>' +
       '<button data-open="intro">How to play</button><button data-learn="remove_dam">Restoration guide</button>' +
-      '<button data-open="real">How real is this?</button><button data-open="settings">Settings</button><button id="releaseBtn" data-open="releases">Release notes</button></nav>' +
+      '<button data-open="real">How real is this?</button><button data-open="settings">Sound and settings</button><button id="releaseBtn" data-open="releases">Release notes</button></nav>' +
       '<div class="menu-footer"><p class="savedline">' + (saved ? '✓ Saved on this device, ' + E.when(R, G.st.t).seasonName.toLowerCase() + ' ' + E.when(R, G.st.t).year : 'Not saved: this browser is blocking storage.') + '</p><button class="danger" data-open="new">Start a new game</button></div>', 'menu');
     initReleaseBadge();
   }
   function showSettings(focusOn) {
     var row = function (k, name, note) { return '<div class="setting"><span><b id="set-' + k + '">' + name + '</b><small>' + note + '</small></span><button role="switch" data-setting="' + k + '" aria-checked="' + S[k] + '" aria-labelledby="set-' + k + '"' + (focusOn === k ? ' data-initial-focus' : '') + '>' + (S[k] ? 'On' : 'Off') + '</button></div>'; };
-    modal('<h2>Settings</h2>' + row('still', 'Still view', 'Stops the river, the map and the fieldwork from moving.') + row('keys', 'Keyboard shortcuts', 'Space plays and pauses. 1, 2 and 3 set the speed.') + '<div class="btns"><button data-close>Done</button></div>', 'compact');
+    modal('<h2>Sound and settings</h2>' + '<div class="setting">' + volumeHtml('volSet') + '</div>' + row('still', 'Still view', 'Stops the river, the map and the fieldwork from moving.') + row('keys', 'Keyboard shortcuts', 'Space plays and pauses. 1, 2 and 3 set the speed.') + '<div class="btns"><button data-close>Done</button></div>', 'compact');
+    applySound();
   }
   function showNewConfirm() {
     modal('<h2>Start a new game?</h2><p class="dialog-notice">Starting over replaces your current save and clears your progress on this river.</p>' +
@@ -1010,7 +1018,7 @@
 
   /* ---------- input ---------- */
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],[data-learn],[data-undo],[data-more],[data-untool],[data-canceldam],[data-still],[data-setting],[data-showmap],[data-coachskip],#menuBtn,#scene');
+    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],[data-learn],[data-undo],[data-more],[data-untool],[data-canceldam],[data-still],[data-sound],[data-mute],[data-setting],[data-showmap],[data-coachskip],#menuBtn,#scene');
     if (!t && ev.target.closest('#map')) t = nearestReach(ev);
     if (!t) return;
     if (t.matches('g.node') && ev.detail) t = nearestReach(ev) || t;
@@ -1020,6 +1028,8 @@
     if (t.dataset.untool !== undefined) { var from = G.mode === 'monitor' ? '[data-method="' + G.method + '"]' : '[data-tool="' + G.tool + '"]'; if (G.mode === 'monitor') G.method = null; else G.tool = 'inspect'; render(); quiet = true; $('tools').querySelector(from).focus({ preventScroll: true }); quiet = false; return; }
     if (t.dataset.canceldam) return cancelDam(t.dataset.canceldam);
     if (t.dataset.still !== undefined) return setSetting('still', !S.still);
+    if (t.dataset.sound !== undefined) { var vb = $('volume'); vb.hidden = !vb.hidden; t.setAttribute('aria-expanded', String(!vb.hidden)); return; }
+    if (t.dataset.mute !== undefined) return setSetting('mute', !S.mute);
     if (t.dataset.setting) { setSetting(t.dataset.setting, !S[t.dataset.setting]); return showSettings(t.dataset.setting); }
     if (t.dataset.showmap !== undefined) return $('mapbox').scrollIntoView({ behavior: S.still ? 'auto' : 'smooth', block: 'start' });
     if (t.dataset.coachskip !== undefined) return coach(0);
@@ -1081,10 +1091,13 @@
     return best;
   }
   document.addEventListener('toggle', function (ev) { var d = ev.target; if (d.matches && d.matches('details[data-year]')) { if (d.open) G.openYears[d.dataset.year] = 1; else delete G.openYears[d.dataset.year]; } }, true);
+  document.addEventListener('input', function (ev) { if (ev.target.dataset.vol === undefined) return; S.mute = false; setSetting('vol', +ev.target.value); });
+  document.addEventListener('click', function (ev) { if (!$('volume').hidden && !ev.target.closest('#volume, #soundBtn')) { $('volume').hidden = true; $('soundBtn').setAttribute('aria-expanded', 'false'); } });
   document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && !$('volume').hidden) { $('volume').hidden = true; $('soundBtn').setAttribute('aria-expanded', 'false'); $('soundBtn').focus(); return; }
     var dialog = !$('modal').hidden ? $('modalCard') : !$('splash').hidden ? $('splash') : null;
     if (ev.key === 'Tab' && dialog) {
-      var controls = dialog.querySelectorAll('button:not(:disabled):not([tabindex="-1"]), a[href], summary');
+      var controls = dialog.querySelectorAll('button:not(:disabled):not([tabindex="-1"]), a[href], summary, input');
       var current = Array.prototype.indexOf.call(controls, document.activeElement);
       if (controls.length && (current === -1 || current === (ev.shiftKey ? 0 : controls.length - 1))) {
         ev.preventDefault(); controls[ev.shiftKey ? controls.length - 1 : 0].focus();
@@ -1140,7 +1153,7 @@
   document.addEventListener('scroll', function () { $('tip').hidden = true; }, true);
 
   document.querySelector('.skip').addEventListener('click', function (ev) { ev.preventDefault(); $('stage').focus(); $('stage').scrollIntoView(); });
-  applyStill();
+  $('volume').innerHTML = volumeHtml('volView'); applyStill(); applySound();
   buildMap();
   if (load()) {
     G.yearSnap = E.snapshot(G.st, R); save(); render(true);
@@ -1148,5 +1161,5 @@
   } else { newGame(); showIntro(); }
   window.riverWovenReady = true;
   requestAnimationFrame(loop);
-  window.simRiverDebug = { G: G, tick: tick, scene: scene, setSpeed: setSpeed, field: function () { return field; } };
+  window.simRiverDebug = { G: G, tick: tick, scene: scene, setSpeed: setSpeed, sound: NOISE, field: function () { return field; } };
 })();
