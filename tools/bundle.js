@@ -12,7 +12,7 @@ html = html.replace('src="riverwoven-logo.svg"', () => 'src="' + dataUrl('riverw
 html = html.replace('href="icon.svg"', () => 'href="' + dataUrl('icon.svg', 'image/svg+xml') + '"');
 html = html.replace(/<link rel="stylesheet" href="style.css">/, () => '<style>\n/*\n' + bundledLicenses + '*/\n' + css + '</style>');
 html = html.replace(/<script src="(js\/[\w.\/-]+)"><\/script>/g, (match, file) => {
-  const source = read(file).replace(/'(images\/organisms\/[\w-]+\.webp)'/g, (asset, photo) => "'" + dataUrl(photo, 'image/webp') + "'");
+  const source = read(file).replace(/'(images\/(?:organisms|news)\/[\w-]+\.webp)'/g, (asset, photo) => "'" + dataUrl(photo, 'image/webp') + "'");
   return '<script>\n' + source.replace(/<\/script/g, '<\\/script') + '</script>';
 });
 html = html.replace(/<link rel="(?:manifest|apple-touch-icon)"[^>]*>\n?/g, '');
