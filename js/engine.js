@@ -481,6 +481,31 @@
     return { ok: true, cost: m.cost };
   }
 
+  /* Taking an action back. Call mark() just before act(); unact() puts the
+     money and the reach back as they were. Only good until the next step, and
+     marks on one reach must be taken back newest first. */
+  function mark(st, a) { return { t: st.t, type: a.type, node: a.node, dam: a.dam, budget: st.budget, x: JSON.stringify(st.nodes[a.node]) }; }
+  function dropLog(st, m) {
+    for (var i = st.log.length - 1; i >= 0; i--) if (st.log[i].type === m.type && st.log[i].node === m.node && (st.log[i].dam || null) === (m.dam || null)) return st.log.splice(i, 1)[0];
+  }
+  function unact(st, m, cost) {
+    if (st.over || st.t !== m.t) return { ok: false, why: 'The season has moved on, so this can no longer be undone.' };
+    st.budget += cost; st.nodes[m.node] = JSON.parse(m.x);
+    if (m.dam) st.pending = st.pending.filter(function (p) { return p.dam !== m.dam; });
+    dropLog(st, m);
+    return { ok: true, refund: cost };
+  }
+  /* A dam removal can be called off, for a full refund, until the drawdown starts. */
+  function cancelDam(st, river, id) {
+    var pd = st.pending.filter(function (p) { return p.dam === id; })[0];
+    if (!pd || st.over) return { ok: false, why: 'This removal can no longer be cancelled.' };
+    var dm = prepare(river).byId[pd.node].dams.filter(function (d) { return d.id === id; })[0], done = st.nodes[pd.node].done;
+    st.pending = st.pending.filter(function (p) { return p !== pd; });
+    st.budget += dm.cost; if (!--done.remove_dam) delete done.remove_dam;
+    dropLog(st, { type: 'remove_dam', node: pd.node, dam: id });
+    return { ok: true, refund: dm.cost, name: dm.name, node: pd.node };
+  }
+
   /* Play a list of actions from a fresh game; used for "what did my actions
      contribute" and by tests. keep(action) may drop actions. */
   function replay(river, seed, log, steps, keep) {
@@ -588,7 +613,7 @@
 
   return {
     SEASONS: SEASONS, SPECIES: SPECIES, ACTIONS: ACTIONS, GROUPS: GROUPS, YEAR_TYPES: YEAR_TYPES, PART_NAMES: PART_NAMES, WEIGHTS: WEIGHTS,
-    prepare: prepare, newGame: newGame, step: step, act: act, actionsFor: actionsFor, score: score, nodeScore: nodeScore,
+    prepare: prepare, newGame: newGame, step: step, act: act, mark: mark, unact: unact, cancelDam: cancelDam, actionsFor: actionsFor, score: score, nodeScore: nodeScore,
     snapshot: snapshot, report: report, replay: replay, contributions: contributions, when: when, yearType: yearType,
     access: access, reservoir: reservoir, slack: slack, annual: annual, suitability: suitability, totalSteps: totalSteps, clamp: clamp, round1: round1
   };

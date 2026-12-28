@@ -7,7 +7,7 @@ const bundledLicenses = ['fonts/geist-OFL.txt', 'fonts/source-serif-4-OFL.txt', 
 const css = read('style.css').replace(/url\("(fonts\/[\w-]+\.woff2)"\)/g, (match, file) => 'url("' + dataUrl(file, 'font/woff2') + '")');
 let html = read('index.html');
 const version = 'v' + JSON.parse(read('package.json')).version;
-html = html.replace('id="releaseBtn"', 'id="releaseBtn" data-local-version="' + version + '"');
+html = html.replace('data-local-version=""', 'data-local-version="' + version + '"');
 html = html.replace('src="riverwoven-logo.svg"', () => 'src="' + dataUrl('riverwoven-logo.svg', 'image/svg+xml') + '"');
 html = html.replace('href="icon.svg"', () => 'href="' + dataUrl('icon.svg', 'image/svg+xml') + '"');
 html = html.replace(/<link rel="stylesheet" href="style.css">/, () => '<style>\n/*\n' + bundledLicenses + '*/\n' + css + '</style>');

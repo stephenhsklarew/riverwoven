@@ -285,6 +285,8 @@ Rules in [FEAT-002](features/FEAT-002-monitoring.md).
   same weather and money ([FEAT-003](features/FEAT-003-game-over.md)).
 - **FR-41** — The best result comes with its action plan: what was done, where
   and in which year.
+- **FR-43** — The game follows the usability and access rules in
+  [FEAT-005](features/FEAT-005-usability-and-access.md).
 
 ### Subsystem: Data model and RiverSignal readiness
 

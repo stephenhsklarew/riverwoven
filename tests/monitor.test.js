@@ -125,3 +125,19 @@ test('eDNA does not overwrite a recent hand count of insects', () => {
   const st = game(2); must(M.start(st, R, 'lower', 'macro', 'pro')); const v = st.mon.obs.lower.parts.insects.v;
   must(M.start(st, R, 'lower', 'edna', 'pro')); assert.strictEqual(st.mon.obs.lower.parts.insects.v, v);
 });
+
+test('stopping a program keeps its readings, and starting again adds to them', () => {
+  const st = game(9), p = must(M.start(st, R, 'middle', 'temp', 'pro')).program;
+  run(st, 5);
+  const n = p.trend.length; assert.ok(n >= 5);
+  M.stop(st, p.id);
+  assert.strictEqual(M.find(st, 'middle', 'temp'), undefined);
+  assert.strictEqual(M.past(st, 'middle', 'temp').trend.length, n);
+  const copy = JSON.parse(JSON.stringify(st)); // survives saving
+  const q = must(M.start(copy, R, 'middle', 'temp', 'vol'));
+  assert.strictEqual(q.program.trend.length, n + 1);
+  assert.strictEqual(q.result.first, false);
+  assert.ok(M.resume(st, M.past(st, 'middle', 'temp')));
+  assert.strictEqual(M.find(st, 'middle', 'temp').trend.length, n);
+  assert.strictEqual(M.past(st, 'middle', 'temp'), null);
+});

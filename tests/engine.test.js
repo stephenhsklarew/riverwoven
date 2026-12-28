@@ -215,3 +215,29 @@ test('non-native species return to a reservoir after control, but not to a resto
 test('every value is marked illustrative or measured (FR-30)', () => {
   assert.strictEqual(R.provenance._default.status, 'illustrative');
 });
+
+test('an action can be undone within the season, leaving no trace', () => {
+  const a = E.newGame(R, 11), b = E.newGame(R, 11);
+  for (const type of ['plant', 'floodplain', 'hatchery']) {
+    const before = JSON.stringify(a), m = E.mark(a, { type, node: 'lower' }), r = E.act(a, R, { type, node: 'lower' });
+    assert.ok(r.ok, type + ': ' + r.why);
+    assert.ok(E.unact(a, m, r.cost).ok);
+    assert.strictEqual(JSON.stringify(a), before);
+  }
+  const m = E.mark(a, { type: 'plant', node: 'lower' }), r = E.act(a, R, { type: 'plant', node: 'lower' });
+  E.step(a, R);
+  assert.strictEqual(E.unact(a, m, r.cost).ok, false, 'too late once the season has passed');
+  assert.strictEqual(b.budget, R.startBudget);
+});
+
+test('a scheduled dam removal can be cancelled for a full refund until it starts', () => {
+  const st = E.newGame(R, 3), before = JSON.stringify(st), dam = E.prepare(R).byId.irongate.dams[0];
+  st.budget = 500; const start = JSON.parse(before); start.budget = 500;
+  assert.ok(E.act(st, R, { type: 'remove_dam', node: 'irongate', dam: dam.id, timing: 'winter' }).ok);
+  assert.strictEqual(st.pending.length, 1);
+  assert.strictEqual(E.cancelDam(st, R, dam.id).refund, dam.cost);
+  assert.deepStrictEqual(st, start);
+  assert.ok(E.act(st, R, { type: 'remove_dam', node: 'irongate', dam: dam.id, timing: 'now' }).ok);
+  E.step(st, R);
+  assert.strictEqual(E.cancelDam(st, R, dam.id).ok, false, 'the dam is already out');
+});

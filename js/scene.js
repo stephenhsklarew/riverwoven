@@ -25,7 +25,7 @@
 
   function create(canvas) {
     var ctx = canvas.getContext('2d'), cw = 0, ch = 0, H = H0, yo = 0, dpr = 1, viewW = W, camX = 0;
-    var v = null, c = null, key = null, t = 0, last = 0, running = true;
+    var v = null, c = null, key = null, t = 0, last = 0, running = true, still = false, seen = '', settle = 0;
     var fish = [], trees = [], reeds = [], weeds = [], bugs = [], motes = [], mats = [], clouds = [], flock = [], rings = [], splashes = [], flakes = [];
     var osprey = { mode: 'off', x: 500, y: 80, a: 0, t: 8, tx: 0, ty: 0, fishHeld: false }, beaver = { on: 0, x: 400, dir: 1 }, heron = 0, jump = null, nextJump = 5, nextFlock = 6;
     var skyC = SEASON[2].sky, grassC = SEASON[2].grass, leafC = SEASON[2].leaf, hillC = SEASON[2].hill, bareK = 0, snowK = 0, waterC = [70, 140, 180];
@@ -68,9 +68,10 @@
     }
 
     function set(view, snap) {
-      var fresh = !v || view.key !== key || snap;
+      var sig = JSON.stringify(view), fresh = !v || view.key !== key || snap || (still && sig !== seen); seen = sig;
       v = view; key = view.key;
       if (fresh) {
+        if (still) settle = 20;
         blast = null; chunks = []; flames = []; smoke = []; // a demolition belongs to the reach it happened on
         c = {};
         NUM.forEach(function (k) { c[k] = k === 'level' ? targetLevel() : k === 'dam' ? (v.res ? 1 : 0) : k === 'mud' ? (v.drained ? 1 : 0) : k === 'flow' ? (v.slack ? 0.05 : 0.4 + 0.6 * clamp(v.flowRel, 0, 1)) : (v[k] || 0); });
@@ -180,7 +181,7 @@
     function shake() { if (!blast || blast.t < 1.1) return [0, 0]; var q = Math.max(0, 1 - (blast.t - 1.1) / 1.5); return [Math.sin(t * 71) * 20 * q * q, Math.cos(t * 83) * 15 * q * q]; }
 
     function event(name) {
-      if (!v) return;
+      if (!v || still) return;
       if (name === 'blast' && !v.lake) { blast = { t: 0 }; c.dam = 1; c.level = RES_LEVEL; camX = camTarget(); }
       if (name === 'fishkill') fish.forEach(function (f) { if (f.k === 'salmon' && Math.random() < 0.6) f.dead = 0.01; });
       if (name === 'act') for (var i = 0; i < 26; i++) splashes.push({ x: rr(0, W), y: rr(yo + 120, yo + 300), vx: rr(-10, 10), vy: rr(-40, -10), life: rr(0.6, 1.4), col: [240, 214, 120], r: rr(1.5, 3.2) });
@@ -449,12 +450,12 @@
     function frame(now) {
       if (!running) return;
       var dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
-      if (v && cw && !document.body.classList.contains('covered')) { update(dt); draw(); }
+      if (v && cw && !document.body.classList.contains('covered')) { if (still) { for (; settle > 0; settle--) update(0.05); update(0); } else update(dt); draw(); }
       requestAnimationFrame(frame);
     }
     window.addEventListener('resize', resize);
     resize(); requestAnimationFrame(frame);
-    return { set: set, event: event, poke: poke, resize: resize, stop: function () { running = false; }, _debug: function () { return { fish: fish.length, trees: trees.filter(function (x) { return x.g > 0.5; }).length, osprey: osprey.mode, t: t, blast: blast ? blast.t : null, chunks: chunks.length }; } };
+    return { setStill: function (on) { still = !!on; if (still) blast = null; }, set: set, event: event, poke: poke, resize: resize, stop: function () { running = false; }, _debug: function () { return { fish: fish.length, trees: trees.filter(function (x) { return x.g > 0.5; }).length, osprey: osprey.mode, t: t, blast: blast ? blast.t : null, chunks: chunks.length }; } };
   }
   window.SimRiverScene = { create: create };
 })();

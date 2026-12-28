@@ -27,7 +27,7 @@
 
     function size() { var r = canvas.getBoundingClientRect(); dpr = Math.min(2, window.devicePixelRatio || 1); W = r.width; H = r.height; canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
     function play(res, o) {
-      job = { r: res, o: o || {}, rate: o && o.mini ? 2.1 : 1, done: false }; t = 0; last = 0; setup(job); size();
+      job = { r: res, o: o || {}, rate: o && o.mini ? 2.1 : 1, done: false }; t = 0; last = 0; setup(job); size(); if (job.o.still) skip(); // no moving pictures: go straight to the result
       cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
     }
     function stop() { job = null; cancelAnimationFrame(raf); }
@@ -287,9 +287,10 @@
       if (ph !== job.ph) { job.ph = ph; if (job.o.onPhase) job.o.onPhase(LINES[job.r.method][ph], ph); }
       var edge = Math.min(Math.abs(t - T_RIVER), Math.abs(t - T_RIVER - T_BIN)); if (edge < 0.18) { ctx.fillStyle = 'rgba(255,253,248,' + (1 - edge / 0.18) + ')'; ctx.fillRect(0, 0, W, H); }
       if (!job.done && t >= T_RIVER + T_BIN + job.work) { job.done = true; if (job.o.onDone) job.o.onDone(job.r); if (!job) return; }
+      if (job.done && job.o.still) return;
       raf = requestAnimationFrame(frame);
     }
-    window.addEventListener('resize', function () { if (job) size(); });
+    window.addEventListener('resize', function () { if (!job) return; size(); if (job.done && job.o.still) raf = requestAnimationFrame(frame); });
     return { play: play, stop: stop, skip: skip, active: function () { return !!job; }, _seek: function (s) { t = s; } };
   }
   window.SimRiverField = { create: create };

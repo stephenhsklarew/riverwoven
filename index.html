@@ -23,11 +23,14 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-local-version="">
+<a class="skip" href="#stage">Skip to the river</a>
+<div id="boot" role="status"><p>Loading the river…</p></div>
+<noscript><p class="boot-note">RiverWoven needs JavaScript to run.</p></noscript>
 <header id="top">
   <div class="brand">
     <h1><img src="riverwoven-logo.svg" alt="RiverWoven" width="150" height="45"></h1>
-    <div class="brand-meta"><span class="river">Klamath River</span><button id="releaseBtn" data-open="releases" aria-haspopup="dialog" aria-label="Release notes">Version</button></div>
+    <div class="brand-meta"><span class="river">Klamath River</span></div>
   </div>
   <div class="time-controls">
     <div class="clock">
@@ -42,11 +45,12 @@
       <button data-speed="3" aria-label="Fastest" title="Fastest (3)">▶▶▶</button>
     </nav>
   </div>
-  <button id="menuBtn" class="ghost" aria-haspopup="dialog">Menu</button>
+  <button id="menuBtn" class="ghost" aria-haspopup="dialog"><span>Menu</span></button>
 </header>
 
 <main>
-  <section id="stage" aria-label="River view">
+  <section id="stage" aria-label="River view" tabindex="-1">
+    <div id="coachTop"></div>
     <div class="river-overview">
       <div id="scores" role="group" aria-label="River health"></div>
       <div id="budgetBox" role="group" aria-label="Budgets" tabindex="0"></div>
@@ -54,8 +58,9 @@
     <div id="scenebox">
       <canvas id="scene" aria-label="Animated view of the selected reach"></canvas>
       <div class="scenetitle"><h2 id="reachName"></h2><p id="reachCap"></p></div>
-      <div class="seg" id="viewtoggle" role="tablist"><button role="tab" data-view="now">Now</button><button role="tab" data-view="start">In 2000</button></div>
-      <div id="cams" role="group" aria-label="Camera"><span class="spin">Drag to spin</span><button data-cam="side">Side</button><button data-cam="angle">Angle</button><button data-cam="above">Above</button></div>
+      <div class="seg" id="viewtoggle" role="tablist" aria-label="When"><button role="tab" data-view="now">Now</button><button role="tab" data-view="start">In 2000</button></div>
+      <div id="cams" role="group" aria-label="Camera"><span class="spin">Drag to spin</span><button data-cam="side">Side</button><button data-cam="angle">Angle</button><button data-cam="above">Above</button><button id="stillBtn" data-still aria-pressed="false">Still</button></div>
+      <div id="sheet" role="region" aria-labelledby="sheetTitle" hidden></div>
       <div id="toasts" aria-live="polite"></div>
       <div id="field" hidden>
         <canvas id="fieldCanvas" aria-label="Fieldwork"></canvas>
@@ -64,7 +69,8 @@
         <div id="fieldResult" hidden></div>
       </div>
     </div>
-    <div class="seg" id="modes" role="tablist"><button role="tab" data-mode="restore">Restore</button><button role="tab" data-mode="monitor">Monitor</button></div>
+    <div id="coachTools"></div>
+    <div class="seg" id="modes" role="tablist" aria-label="What to do"><button role="tab" data-mode="restore">Restore</button><button role="tab" data-mode="monitor">Monitor</button></div>
     <div id="tools" role="toolbar" aria-label="Tools"></div>
     <div id="toolhint"></div>
     <section id="news" aria-labelledby="news-title">
@@ -75,6 +81,7 @@
   <section id="side">
     <div id="mapbox">
       <header class="map-heading"><h2 id="map-title">Klamath watershed</h2></header>
+      <div id="coachMap"></div>
       <svg id="map" viewBox="0 -12 1080 712" role="group" aria-labelledby="map-title"></svg>
       <div class="map-legend">
         <div class="map-health-key"><b>Reach health</b><span>Low</span><i class="ramp" aria-hidden="true"></i><span>High</span></div>
@@ -93,7 +100,7 @@
 </div>
 <div id="tip" role="tooltip" hidden></div>
 <div id="modal" hidden><div class="scrim" data-close></div><div id="modalCard" class="card" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div id="modalBody"></div></div></div>
-<p class="foot">Numbers are illustrative: directions and delays follow the real Klamath, sizes are approximate. <button class="link" data-open="real">How real is this?</button></p>
+<footer class="foot">Numbers are illustrative: directions and delays follow the real Klamath, sizes are approximate. <button class="link" data-open="real">How real is this?</button></footer>
 
 <script src="js/engine.js"></script>
 <script src="js/klamath.js"></script>
@@ -106,5 +113,15 @@
 <script src="js/learn.js"></script>
 <script src="js/vendor/markdown-it.min.js"></script>
 <script src="js/ui.js"></script>
+<script>
+  // If any script above failed to load or to start, say so instead of leaving a dead page.
+  (function () {
+    var boot = document.getElementById('boot');
+    if (window.riverWovenReady) return void boot.remove();
+    boot.setAttribute('role', 'alert');
+    boot.innerHTML = '<h2>The game didn’t load</h2><p>Part of it could not be downloaded. Your saved game is safe.</p><button type="button">Reload</button>';
+    boot.querySelector('button').onclick = function () { location.reload(); };
+  })();
+</script>
 </body>
 </html>
