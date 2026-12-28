@@ -121,10 +121,24 @@
     if (!c.ok) return c;
     st.mon.budget -= c.cost;
     var p = { id: st.mon.nextId++, node: node, method: method, crew: crew, cost: c.cost, since: st.t, trend: [], last: null };
+    var past = st.mon.past && st.mon.past[node + ':' + method]; // carry on an earlier record of the same thing
+    if (past) { p.trend = past.trend; p.since = past.since; p.last = past.last; delete st.mon.past[node + ':' + method]; }
     st.mon.programs.push(p);
     return { ok: true, cost: c.cost, program: p, result: run(st, river, p) };
   }
-  function stop(st, id) { st.mon.programs = st.mon.programs.filter(function (p) { return p.id !== id; }); }
+  /* Stopping ends the work and its cost, never the record it built up. */
+  function stop(st, id) {
+    var p = st.mon.programs.filter(function (q) { return q.id === id; })[0]; if (!p) return null;
+    st.mon.programs = st.mon.programs.filter(function (q) { return q !== p; });
+    (st.mon.past = st.mon.past || {})[p.node + ':' + p.method] = p;
+    return p;
+  }
+  function resume(st, p) { // undo a stop
+    if (find(st, p.node, p.method)) return false;
+    if (st.mon.past) delete st.mon.past[p.node + ':' + p.method];
+    st.mon.programs.push(p); return true;
+  }
+  function past(st, node, method) { return (st.mon.past || {})[node + ':' + method] || null; }
 
   /* Call after every engine step. Returns the results that came in. */
   function step(st, river) {
@@ -304,6 +318,6 @@
     return { items: items.slice(0, max || 5), unseen: unseen, noBase: noBase };
   }
 
-  return { METHODS: METHODS, HIDDEN: HIDDEN, TAXA: TAXA, ERR: ERR, ensure: ensure, cost: cost, yearly: yearly, find: find, canStart: canStart, start: start, stop: stop, step: step,
+  return { METHODS: METHODS, HIDDEN: HIDDEN, TAXA: TAXA, ERR: ERR, ensure: ensure, cost: cost, yearly: yearly, find: find, canStart: canStart, start: start, stop: stop, resume: resume, past: past, step: step,
     noteRelease: noteRelease, estimate: estimate, estimateNode: estimateNode, errorOf: errorOf, report: report, grade: grade };
 });

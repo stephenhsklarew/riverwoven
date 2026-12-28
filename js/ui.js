@@ -4,7 +4,7 @@
   'use strict';
   var E = window.SimRiver, M = window.SimRiverMonitor, B = window.SimRiverBest, L = window.SimRiverLearn, R = window.SimRiverKlamath, P = E.prepare(R);
   var SAVE_KEY = 'simriver.' + R.id + '.v1';
-  var G = { st: null, sel: 'irongate', news: [], report: null, view: 'now', tool: 'inspect', mode: 'restore', method: null, speed: 0, acc: 0, yearSnap: null, startOnClose: false };
+  var G = { st: null, sel: 'irongate', news: [], report: null, view: 'now', tool: 'inspect', mode: 'restore', method: null, speed: 0, acc: 0, yearSnap: null, reports: {}, openYears: {}, refused: null, coach: 0, undo: [] };
   var $ = function (id) { return document.getElementById(id); };
   var PILLARS = [['form', 'Natural form'], ['water', 'Water quality'], ['life', 'Native community']];
   var DUR = [Infinity, 6, 2.2, 0.7]; // seconds per season at each speed
@@ -34,6 +34,16 @@
     var lo = [163, 67, 47], mid = [216, 178, 74], hi = [31, 122, 112], t = E.clamp(v / 100);
     return rgb(t < 0.5 ? mix(lo, mid, t * 2) : mix(mid, hi, (t - 0.5) * 2));
   }
+
+  function band(v) { return v < 40 ? 'low' : v < 60 ? 'medium' : 'high'; }
+  function bandOf(q) { var a = band(Math.round(q.lo)), b = band(Math.round(q.hi)); return a === b ? a : a + ' to ' + b; }
+
+  /* Settings kept on this device, apart from the saved game. */
+  var SET_KEY = 'riverwoven.settings', S = { still: window.matchMedia('(prefers-reduced-motion: reduce)').matches, keys: true };
+  try { var kept = JSON.parse(localStorage.getItem(SET_KEY)) || {}; ['still', 'keys'].forEach(function (k) { if (typeof kept[k] === 'boolean') S[k] = kept[k]; }); } catch (e) { /* defaults */ }
+  function applyStill() { scene.setStill(S.still); document.body.classList.toggle('still', S.still); $('stillBtn').setAttribute('aria-pressed', String(S.still)); }
+  function setSetting(k, v) { S[k] = v; try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) { /* this visit only */ } applyStill(); }
+  function phone() { return window.matchMedia('(max-width: 899px)').matches; }
 
   /* ---------- explanations (PRD FR-23) ---------- */
   var INFO = {
@@ -74,15 +84,16 @@
   function load() {
     try {
       var s = JSON.parse(localStorage.getItem(SAVE_KEY));
-      if (s && s.st && s.st.v === 1 && s.st.river === R.id) { G.st = s.st; G.sel = s.sel || G.sel; G.news = s.news || []; M.ensure(G.st, R); return true; }
+      if (s && s.st && s.st.v === 1 && s.st.river === R.id) { G.st = s.st; G.sel = s.sel || G.sel; G.news = s.news || []; G.reports = s.reports || {}; G.coach = s.coach || 0; M.ensure(G.st, R); return true; }
     } catch (e) { /* no save */ }
     return false;
   }
-  function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st: G.st, sel: G.sel, news: G.news.slice(0, 40) })); } catch (e) { /* storage full or blocked */ } }
+  var saved = false;
+  function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st: G.st, sel: G.sel, news: G.news.slice(0, 40), reports: G.reports, coach: G.coach })); saved = true; } catch (e) { saved = false; /* storage full or blocked */ } }
   function newGame() {
     G.st = E.newGame(R, (Date.now() ^ (Math.random() * 1e9)) >>> 0);
     M.ensure(G.st, R);
-    G.news = []; G.report = null; G.view = 'now'; G.sel = 'irongate'; G.tool = 'inspect'; G.mode = 'restore'; G.method = null; G.speed = 0; G.acc = 0; closeField();
+    G.news = []; G.reports = {}; G.openYears = {}; G.refused = null; G.undo = []; G.coach = 1; G.view = 'now'; G.sel = 'irongate'; G.tool = 'inspect'; G.mode = 'restore'; G.method = null; G.speed = 0; G.acc = 0; closeField();
     G.yearSnap = E.snapshot(G.st, R);
     save(); render(true);
   }
@@ -123,7 +134,7 @@
         score.setAttribute('aria-description', score.dataset.tip);
         scores.appendChild(score);
       }
-      var q = sc.basin[p[0]], v = q.v, t = R.targets[p[0]], lo = Math.round(q.lo), hi = Math.round(q.hi), st = q.lo >= t ? 'target met' : q.hi >= t ? 'maybe met, target ' + t : 'target ' + t;
+      var q = sc.basin[p[0]], v = q.v, t = R.targets[p[0]], lo = Math.round(q.lo), hi = Math.round(q.hi), st = bandOf(q) + ', ' + (q.lo >= t ? 'target met' : q.hi >= t ? 'may meet target ' + t : 'target ' + t);
       score.innerHTML = '<span class="k">' + p[1] + '</span><b>' + (hi - lo < 2 ? Math.round(v) : lo + '–' + hi) + '</b>' + range(q, t) +
         '<span class="tg' + (q.lo >= t ? ' met' : '') + '">' + st + '</span>';
     });
@@ -138,7 +149,7 @@
       b.setAttribute('aria-pressed', String(+b.dataset.speed === G.speed)); b.disabled = G.st.over;
     });
   }
-  function setSpeed(s) { if (G.st.over) s = 0; G.speed = s; if (s) G.lastSpeed = s; if (!s) G.acc = 0; renderSpeed(); }
+  function setSpeed(s) { if (G.st.over) s = 0; G.speed = s; if (s) G.lastSpeed = s; if (!s) G.acc = 0; renderSpeed(); if (s && G.coach === 4) coach(0); }
 
   /* ---------- map: built once, then updated in place ---------- */
   var MAP_LANDMARKS = ['sprague', 'ukl', 'shasta', 'middle', 'trinity', 'lower'];
@@ -199,8 +210,16 @@
       h += '<g class="eye" data-eye="' + n.id + '" transform="translate(' + x + ' ' + y + ')"><circle r="12"/><text y="5" text-anchor="middle"></text></g>';
     });
     $('map').innerHTML = h;
-    $('chips').innerHTML = P.order.map(function (id) { return '<button role="listitem" class="chip" data-node="' + id + '"><i></i>' + esc(P.byId[id].name) + '</button>'; }).join('');
+    $('chips').innerHTML = P.order.map(function (id) { return '<span role="listitem"><button class="chip" data-node="' + id + '"><i></i>' + esc(P.byId[id].name) + '</button></span>'; }).join('');
   }
+  function fitLabels() { // keep every name inside the map, whatever size it is drawn at
+    $('map').querySelectorAll('.lbl').forEach(function (t) {
+      t.removeAttribute('transform'); var b = t.getBBox(), dx = Math.min(0, 1072 - b.x - b.width) || Math.max(0, 8 - b.x);
+      if (b.width && dx) t.setAttribute('transform', 'translate(' + dx.toFixed(1) + ' 0)');
+    });
+  }
+  window.addEventListener('resize', fitLabels);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitLabels);
   function renderMap(sc) {
     var mon = G.mode === 'monitor' && G.method, armed = mon || (G.mode === 'restore' && G.tool !== 'inspect');
     $('mapbox').classList.toggle('armed', armed);
@@ -209,7 +228,7 @@
       var selected = n.id === G.sel;
       var can = armed && (mon ? !M.find(G.st, n.id, G.method) : usable(G.tool, n.id).ok.length > 0);
       g.setAttribute('class', 'node' + (selected ? ' sel' : '') + (armed ? (can ? ' can' : ' cant') : '') + (E.slack(G.st, R, n.id) ? ' still' : '') + (x.w.pulse > 0.15 ? ' muddy' : ''));
-      g.setAttribute('aria-label', n.name + ', health ' + Math.round(s.overall));
+      g.setAttribute('aria-label', n.name + ', health ' + Math.round(s.overall) + ', ' + band(Math.round(s.overall)));
       g.setAttribute('aria-pressed', String(selected));
       var f = g.querySelector('.fillc'), r = g.querySelector('.strokec');
       if (f) f.setAttribute('fill', col); if (r) r.setAttribute('stroke', col);
@@ -221,13 +240,14 @@
       $('map').querySelector('[data-lbl="' + n.id + '"]').setAttribute('class', 'lbl' + (MAP_LANDMARKS.indexOf(n.id) >= 0 ? ' landmark' : '') + (selected ? ' sel' : ''));
       var chip = $('chips').querySelector('[data-node="' + n.id + '"]');
       chip.className = 'chip' + (n.id === G.sel ? ' sel' : '') + (armed ? (can ? ' can' : ' cant') : '');
-      chip.firstChild.style.background = col;
+      chip.setAttribute('aria-pressed', String(selected)); chip.firstChild.style.background = col;
       n.dams.forEach(function (dm) {
         var d = $('map').querySelector('[data-dam="' + dm.id + '"]'), gone = !!G.st.dams[dm.id];
         d.setAttribute('class', 'dam' + (gone ? ' gone' : '') + (dm.removable ? '' : ' fixed'));
         d.querySelector('title').textContent = dm.name + (gone ? ' (removed ' + G.st.dams[dm.id] + ')' : '');
       });
     });
+    fitLabels();
   }
 
   /* What the player knows about a species: nothing until something finds it. */
@@ -263,8 +283,10 @@
     scene.set(v, snap);
     $('reachName').textContent = n.name;
     $('reachCap').textContent = v.caption;
-    Array.prototype.forEach.call(document.querySelectorAll('#viewtoggle button'), function (b) { b.setAttribute('aria-selected', String(b.dataset.view === G.view)); });
+    Array.prototype.forEach.call(document.querySelectorAll('#viewtoggle button'), function (b) { tabState(b, b.dataset.view === G.view); });
   }
+
+  function tabState(b, on) { b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
 
   /* ---------- tools ---------- */
   var NOPE = { remove_dam: 'There is no dam on this reach.', env_flow: 'No water is taken out of this reach.', floodplain: 'This reach has no floodplain to reconnect.', marsh: 'There is no fringe marsh here to restore.', runoff: 'Little farm runoff enters here.', hatchery: 'Salmon do not belong in this reach.', plant: 'Nothing to plant here.', invasive: 'Few non-native species here.' };
@@ -291,28 +313,86 @@
   }
   function renderTools() {
     var n = P.byId[G.sel], h, mon = G.mode === 'monitor';
-    Array.prototype.forEach.call(document.querySelectorAll('#modes [data-mode]'), function (b) { b.setAttribute('aria-selected', String(b.dataset.mode === G.mode)); });
+    Array.prototype.forEach.call(document.querySelectorAll('#modes [data-mode]'), function (b) { tabState(b, b.dataset.mode === G.mode); });
     if (mon) {
       $('tools').innerHTML = Object.keys(M.METHODS).map(function (id) { var t = M.METHODS[id], run = M.find(G.st, G.sel, id); return toolButton('data-method', id, t, run ? 'running' : small(t.vol || t.pro) + (t.vol ? '+' : '') + '/yr', G.method === id, run ? 'running' : '', monitorDescription(t)); }).join('');
-      $('toolhint').innerHTML = monitorHint(n); return;
+      $('toolhint').innerHTML = refusedNote() + undoNote() + monitorHint(n); return renderSheet(monitorSheet(n));
     }
     $('tools').innerHTML = TOOLS.map(function (t) {
       var cost = t.cost || (E.ACTIONS[t.id] && E.ACTIONS[t.id].cost), no = blocked(t.id);
       return toolButton('data-tool', t.id, t, cost ? '$' + cost + 'M' : '', G.tool === t.id, no ? (no.poor ? 'short' : 'xed') : '', restoreTip(t.id), no && no.why);
     }).join('');
-    if (G.tool === 'inspect') h = '<b>Pick a tool</b> to use on ' + esc(n.name) + '. Hover over a tool to see what it does and whether it can be used here.';
-    else {
-      var u = usable(G.tool, G.sel), a = u.ok[0] || u.list[0], t = TOOLS.filter(function (x) { return x.id === G.tool; })[0];
-      h = '<b>' + t.icon + ' ' + (a ? esc(a.label.replace(/^Remove .*/, 'Remove dam')) : t.name) + '.</b> ' + (a ? esc(a.desc) : '') + ' ';
-      var les = L.LESSONS[G.tool]; h += '<span class="facts"><span><b>Helps</b> ' + esc(les.helps) + '</span><span><b>How long</b> ' + esc(les.time) + '</span><span><b>Watch out</b> ' + esc(les.watch) + '</span></span>';
-      var c = u.ok.length ? (G.tool === 'remove_dam' ? '' : ' · ' + money(u.ok[0].cost)) : '';
-      h += '<span class="applyrow"><button class="apply" data-apply' + (u.ok.length && !G.st.over ? '' : ' disabled') + '>Apply to ' + esc(n.name) + c + '</button>';
-      if (u.ok.length) h += '<span class="yes">or pick another lit-up reach on the map.</span>';
-      else h += '<span class="no">' + esc((blocked(G.tool) || {}).why || '') + '</span>';
-      h += '</span>';
-    }
-    $('toolhint').innerHTML = h;
+    var touch = !window.matchMedia('(hover: hover)').matches;
+    h = refusedNote() + undoNote() + (G.tool !== 'inspect' ? '' : '<span class="pickline"><b>Pick a tool</b> to use on ' + esc(n.name) + '. ' + (touch ? 'Tap' : 'Hover over') + ' a tool to see what it does and whether it can be used here.</span>');
+    $('toolhint').innerHTML = h + (G.tool === 'inspect' ? pendingDams(n) : '');
+    renderSheet(G.tool === 'inspect' ? '' : restoreSheet(n));
   }
+  /* The chosen tool, or the chosen measurement, over the river it will act on. */
+  function sheetHead(icon, title) { return '<div class="sheet-head"><h3 id="sheetTitle" tabindex="-1"><span aria-hidden="true">' + icon + '</span> ' + esc(title) + '</h3><button class="sheet-close" data-untool aria-label="Close ' + esc(title) + '">×</button></div>'; }
+  function restoreSheet(n) {
+    var u = usable(G.tool, G.sel), a = u.ok[0] || u.list[0], t = TOOLS.filter(function (x) { return x.id === G.tool; })[0], les = L.LESSONS[G.tool], old = G.view === 'start', can = u.ok.length && !G.st.over && !old;
+    var h = sheetHead(t.icon, a ? a.label.replace(/^Remove .*/, 'Remove dam') : t.name) + '<div class="sheet-body" tabindex="0" role="group" aria-label="What it does"><p>' + (a ? esc(a.desc) : '') + '</p>' +
+      '<div class="facts" id="facts"' + (more() ? '' : ' hidden') + '><div><b>Helps</b> ' + esc(les.helps) + '</div><div><b>How long</b> ' + esc(les.time) + '</div><div><b>Watch out</b> ' + esc(les.watch) + '</div></div>' + pendingDams(n) + '</div>';
+    var why = old ? 'Switch to Now to work on the river.' : u.ok.length ? '' : (blocked(G.tool) || {}).why || '', last = topUndo();
+    return h + '<div class="sheet-foot">' + coachHtml(3) + '<button class="undo more" data-more aria-expanded="' + more() + '" aria-controls="facts">' + (more() ? 'Less' : 'More') + '</button>' + (why ? '<span class="no">' + esc(why) + '</span>' : '') + (last ? '<button class="undo" data-undo>Undo ' + esc(last.short) + '</button>' : '') +
+      '<button class="apply" data-apply' + (can ? '' : ' disabled') + '>Apply to ' + esc(n.name) + (u.ok.length && G.tool !== 'remove_dam' ? ' · ' + money(u.ok[0].cost) : '') + '</button></div>';
+  }
+  function more() { return G.more === undefined ? phone() : G.more; } // a phone's sheet has the room
+  function pendingDams(n) {
+    return G.st.over ? '' : G.st.pending.filter(function (p) { return p.node === n.id; }).map(function (p) {
+      var d = n.dams.filter(function (x) { return x.id === p.dam; })[0], W = E.when(R, p.at);
+      return '<p class="pending"><span>' + esc(d.name) + ' comes out in ' + W.seasonName.toLowerCase() + ' ' + W.year + '.</span> <button class="undo" data-canceldam="' + d.id + '">Cancel removal, get ' + money(d.cost) + ' back</button></p>';
+    }).join('');
+  }
+  function renderSheet(html) {
+    var el = $('sheet'), body = el.querySelector('.sheet-body'), top = body ? body.scrollTop : 0, was = el.dataset.key, key = G.mode + ':' + (G.mode === 'monitor' ? G.method : G.tool);
+    el.innerHTML = html; el.hidden = !html; el.dataset.key = html ? key : ''; document.body.classList.toggle('sheet-open', !!html);
+    body = el.querySelector('.sheet-body'); if (body && was === key) body.scrollTop = top;
+    document.documentElement.style.setProperty('--sheet-h', (html ? el.offsetHeight : 0) + 'px');
+    placeCoach();
+  }
+  function refusedNote() {
+    if (!G.refused || G.refused.node !== G.sel) return '';
+    var t = TOOLS.filter(function (x) { return x.id === G.refused.tool; })[0], no = blocked(t.id);
+    return no ? '<p class="refused"><b>' + t.name + ':</b> ' + esc(no.why) + '</p>' : '';
+  }
+
+  /* ---------- taking things back ---------- */
+  function topUndo() { var u = G.undo[G.undo.length - 1]; return u && u.t === G.st.t && !G.st.over ? u : null; }
+  function undoNote() { var u = topUndo(); return u && (G.mode === 'monitor' ? !G.method : G.tool === 'inspect') ? '<p class="undoline"><button class="undo" data-undo>Undo ' + esc(u.short) + '</button> <span>until the season ends</span></p>' : ''; }
+  function undoLast() {
+    var u = topUndo(); if (!u) return;
+    G.undo.pop();
+    if (u.stopped) { M.resume(G.st, u.stopped); toast(M.METHODS[u.stopped.method].name + ' is running again.', 'mon'); }
+    else {
+      var r = E.unact(G.st, u.mark, u.cost); if (!r.ok) return toast(r.why, 'warn');
+      if (u.pop) { var pop = G.st.mon.obs[u.mark.node].pop; Object.keys(pop).forEach(function (sp) { if (pop[sp].how !== 'released') return; if (u.pop[sp]) pop[sp] = u.pop[sp]; else delete pop[sp]; }); }
+      G.news = G.news.filter(function (x) { return x.uid !== u.uid; });
+      toast('Undone. ' + money(r.refund) + ' is back in the budget.', 'act');
+    }
+    save(); render();
+  }
+  function cancelDam(id) {
+    var r = E.cancelDam(G.st, R, id); if (!r.ok) return toast(r.why, 'warn');
+    G.undo = G.undo.filter(function (u) { return !(u.mark && u.mark.dam === id); });
+    G.news.unshift({ type: 'act', action: 'remove_dam', node: r.node, when: E.when(R, G.st.t).year, text: 'Removal of ' + r.name + ' cancelled.' });
+    toast('Removal of ' + r.name + ' cancelled. ' + money(r.refund) + ' is back in the budget.', 'act');
+    save(); render();
+  }
+
+  /* ---------- first-game hints: one at a time, beside the thing they name ---------- */
+  var COACH = { 1: ['coachMap', 'Pick a reach to begin.', 'Click a river or lake on the map.'], 2: ['coachTools', 'Now pick a tool.', 'Or open Monitor to measure the water first.'], 3: ['', 'Use the green button.', 'It does the work on this reach.'], 4: ['coachTop', 'Press Play ▶ to let time run.', 'Nothing in a river is instant.'] };
+  function coachHtml(step) {
+    if (G.coach !== step || G.st.over) return '';
+    var c = COACH[step], small1 = step === 1 && phone();
+    return '<div class="coach" role="note"><span><b>' + c[1] + '</b> ' + (small1 ? 'The map is further down the page.' : c[2]) + '</span>' + (small1 ? '<button data-showmap>Show map</button>' : '') + '<button data-coachskip>Skip tips</button></div>';
+  }
+  function placeCoach() {
+    var at = COACH[G.coach] && (G.coach === 1 && phone() ? 'coachTop' : COACH[G.coach][0]);
+    ['coachMap', 'coachTools', 'coachTop'].forEach(function (id) { var h = id === at ? coachHtml(G.coach) : ''; if ($(id).dataset.on !== h) { $(id).innerHTML = h; $(id).dataset.on = h; } });
+    document.body.dataset.coach = G.coach || '';
+  }
+  function coach(step) { G.coach = step; save(); render(); }
 
   /* ---------- monitoring ---------- */
   function ago(t) { var y = Math.round((G.st.t - t) / 4 * 2) / 2; return y < 0.5 ? (G.st.t === t ? 'now' : 'last season') : y < 1 ? 'half a year ago' : Math.floor(y) + (Math.floor(y) === 1 ? ' year ago' : ' years ago'); }
@@ -324,33 +404,37 @@
     return '<svg class="spark" viewBox="0 0 80 24" aria-label="Trend since the first reading"><path d="M' + a.map(pt).join(' L') + '"/><circle cx="' + pt(a[a.length - 1]).split(' ')[0] + '" cy="' + pt(a[a.length - 1]).split(' ')[1] + '" r="2.6"/></svg>';
   }
   function progRow(p, withNode) {
-    return '<li><span class="ic">' + M.METHODS[p.method].icon + '</span><span class="pt"><b>' + M.METHODS[p.method].name + (withNode ? ', <button class="link" data-node="' + p.node + '" data-look>' + esc(P.byId[p.node].name) + '</button>' : '') + '</b><small>' + (p.crew === 'vol' ? 'Volunteers' : 'Professionals') + ', ' + small(p.cost) + ' a year. ' + esc(p.last.seasonName + ' ' + p.last.year + ': ' + p.last.headline) + '</small></span>' + spark(p) + '<span class="pb"><button data-watch="' + p.id + '">Watch</button><button class="alt" data-stop="' + p.id + '">Stop</button></span></li>';
+    return '<li><span class="ic">' + M.METHODS[p.method].icon + '</span><span class="pt"><b>' + M.METHODS[p.method].name + (withNode ? ', <button class="link" data-node="' + p.node + '" data-look>' + esc(P.byId[p.node].name) + '</button>' : '') + '</b><small>' + (p.crew === 'vol' ? 'Volunteers' : 'Professionals') + ', ' + small(p.cost) + ' a year. ' + esc(p.last.seasonName + ' ' + p.last.year + ': ' + p.last.headline) + '</small></span>' + spark(p) + '<span class="pb"><button class="alt" data-stop="' + p.id + '" aria-label="Stop ' + M.METHODS[p.method].name + ' in ' + esc(P.byId[p.node].name) + '">Stop</button><button data-watch="' + p.id + '" aria-label="Watch ' + M.METHODS[p.method].name + ' in ' + esc(P.byId[p.node].name) + '">Watch</button></span></li>';
   }
   function monitorHint(n) {
-    var h = '', all = G.st.mon.programs, id = G.method;
-    if (!id) h = '<b>Pick something to measure</b> on ' + esc(n.name) + '. It starts with a reading straight away, then repeats by itself every year. Measure <b>before</b> you change the river, or you cannot show what the change did.';
-    else {
-      var m = M.METHODS[id], run = M.find(G.st, n.id, id);
-      h = '<b>' + m.icon + ' ' + m.name + '.</b> ' + esc(monitorDescription(m));
-      if (run) h += '<ul class="progs">' + progRow(run) + '</ul>';
-      else {
-        h += '<span class="crews">';
-        ['pro', 'vol'].forEach(function (c) {
-          var k = M.cost(id, c), can = M.canStart(G.st, R, n.id, id, c), err = M.ERR[id] && M.ERR[id][c];
-          if (c === 'vol' && k === null) { h += '<span class="crew off"><b>Volunteers</b><small>' + (id === 'fish' ? 'Handling protected fish needs a licensed crew.' : 'Setting up a gauge needs a hydrologist.') + '</small></span>'; return; }
-          h += '<button class="crew" data-start="' + c + '"' + (can.ok ? '' : ' disabled') + '><b>' + (c === 'pro' ? '🧑‍🔬 Professional crew' : '🧑‍🤝‍🧑 Citizen scientists') + '</b><span>' + small(k) + ' a year</span><small>' + (can.ok ? (id === 'edna' ? (c === 'pro' ? 'Finds even rare animals. Stream' : 'Can miss rare animals. Stream') + ' health to about ±' + Math.round(err * 100) + ' points' : 'Accurate to about ±' + Math.round(err * 100) + ' points') + (c === 'vol' ? '. More people, cheaper, a little less accurate' : '') : esc(can.why)) + '</small></button>';
-        });
-        h += '</span>';
-      }
-    }
+    var all = G.st.mon.programs, id = G.method, h = id ? '' : '<span class="pickline"><b>Pick something to measure</b> on ' + esc(n.name) + '. It starts with a reading straight away, then repeats by itself every year. Measure <b>before</b> you change the river, or you cannot show what the change did.</span>';
     var others = all.filter(function (p) { return !(id && p.node === n.id && p.method === id); });
     if (others.length) h += '<h4>Running programs</h4><ul class="progs">' + others.map(function (p) { return progRow(p, true); }).join('') + '</ul>';
     return h;
   }
+  function monitorSheet(n) {
+    var id = G.method; if (!id) return '';
+    var m = M.METHODS[id], run = M.find(G.st, n.id, id), past = M.past(G.st, n.id, id), last = topUndo();
+    var h = sheetHead(m.icon, m.name) + '<div class="sheet-body" tabindex="0" role="group" aria-label="What it measures"><p>' + esc(monitorDescription(m)) + '</p>';
+    if (past) h += '<p class="pastline">Stopped, but its ' + past.trend.length + (past.trend.length === 1 ? ' reading is' : ' readings are') + ' kept. Start again to add to them. ' + spark(past) + '</p>';
+    if (run) h += '<ul class="progs">' + progRow(run) + '</ul>';
+    h += '</div><div class="sheet-foot">' + coachHtml(3);
+    if (last) h += '<button class="undo" data-undo>Undo ' + esc(last.short) + '</button>';
+    if (!run) {
+      h += '<div class="crews">';
+      ['vol', 'pro'].forEach(function (c) {
+        var k = M.cost(id, c), can = M.canStart(G.st, R, n.id, id, c), err = M.ERR[id] && M.ERR[id][c];
+        if (c === 'vol' && k === null) { h += '<span class="crew off"><b>Citizen scientists</b><small>' + (id === 'fish' ? 'Handling protected fish needs a licensed crew.' : 'Setting up a gauge needs a hydrologist.') + '</small></span>'; return; }
+        h += '<button class="crew" data-start="' + c + '"' + (can.ok ? '' : ' disabled') + '><b>' + (c === 'pro' ? '🧑‍🔬 Professional crew' : '🧑‍🤝‍🧑 Citizen scientists') + '</b><span>' + small(k) + ' a year</span><small>' + (can.ok ? (id === 'edna' ? (c === 'pro' ? 'Finds even rare animals. ' : 'Can miss rare animals. ') : '') + 'Accurate to about ±' + Math.round(err * 100) + ' points' : esc(can.why)) + '</small></button>';
+      });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
   function startProgram(crew) {
     var r = M.start(G.st, R, G.sel, G.method, crew);
     if (!r.ok) return toast(r.why, 'warn');
-    G.view = 'now';
+    G.view = 'now'; if (G.coach && G.coach < 4) G.coach = 4;
     file(r.result, true); save(); render(); showField(r.result, false);
   }
   function file(res, quiet) { // put a result in the news
@@ -361,17 +445,17 @@
   }
 
   /* The fieldwork window. Full size it holds the clock; small it plays in the corner. */
-  var field = null, fieldRes = null;
+  var field = null, fieldRes = null, fieldFrom = null;
   function fieldView(res) { var x = G.st.nodes[res.node], w = x.w; return { riparian: x.riparian, A: w.A, turb: E.clamp((w.Tb - 0.2) / 0.8 + w.pulse) }; }
   function showField(res, mini) {
     if (!field) field = window.SimRiverField.create($('fieldCanvas'));
     var m = M.METHODS[res.method]; fieldRes = res;
     $('field').hidden = false; $('field').className = mini ? 'mini' : ''; $('fieldResult').hidden = true; $('fieldSkip').hidden = mini; G.holding = !mini;
     $('fieldTitle').textContent = m.name + ', ' + res.nodeName + ', ' + res.seasonName.toLowerCase() + ' ' + res.year;
-    field.play(res, { mini: mini, view: fieldView(res), onPhase: function (s) { $('fieldStep').textContent = (res.crew === 'vol' ? 'Citizen scientists: ' : '') + s; }, onDone: function () { if (mini) closeField(); else fieldDone(res); } });
-    if (!mini && window.matchMedia('(max-width: 899px)').matches) $('scenebox').scrollIntoView({ block: 'start' });
+    field.play(res, { mini: mini, still: S.still, view: fieldView(res), onPhase: function (s) { $('fieldStep').textContent = (res.crew === 'vol' ? 'Citizen scientists: ' : '') + s; }, onDone: function () { if (mini) closeField(); else fieldDone(res); } }); fieldFrom = document.activeElement;
+    if (!mini && phone()) $('scenebox').scrollIntoView({ block: 'start' });
   }
-  function closeField() { if (field) field.stop(); fieldRes = null; G.holding = false; $('field').hidden = true; $('fieldResult').hidden = true; }
+  function closeField() { if (field) field.stop(); if ($('field').contains(document.activeElement)) (fieldFrom && fieldFrom.isConnected && fieldFrom !== document.body ? fieldFrom : $('sheet').hidden ? $('menuBtn') : $('sheetTitle')).focus({ preventScroll: true }); fieldRes = null; G.holding = false; $('field').hidden = true; $('fieldResult').hidden = true; }
   function meter(v, e, words) { var lo = E.clamp(v - e) * 100, hi = E.clamp(v + e) * 100; return '<div class="meter"><span class="track"><i class="band" style="left:' + lo + '%;width:' + (hi - lo) + '%"></i><i class="pin" style="left:' + E.clamp(v) * 100 + '%"></i></span><span class="ends"><span>' + words[0] + '</span><span>' + words[1] + '</span></span></div>'; }
   function fieldDone(res) {
     var h = '', m = M.METHODS[res.method], p = G.st.mon.programs.filter(function (q) { return q.id === res.id; })[0], vol = res.crew === 'vol';
@@ -393,36 +477,47 @@
     else h = '<h3>' + Math.round(res.flowRel * 100) + '% of natural flow</h3><p>' + (res.flowRel < 0.6 ? 'Much of the river is missing. Shallow water warms fast and crowds fish.' : 'Compared with an average year for this season with nothing taken out.') + '</p>';
     if (p && p.trend.length > 1) h += '<p class="trend">Since the first reading ' + spark(p) + '</p>'; else if (res.first) h += '<p class="note">This is your baseline. It will be measured again every ' + (m.season === null ? 'season' : E.SEASONS[m.season].toLowerCase()) + '.</p>';
     $('fieldSkip').hidden = true; $('fieldStep').textContent = 'Result'; $('fieldResult').innerHTML = h + '<div class="btns"><button data-fieldclose>Back to the river</button></div>'; $('fieldResult').hidden = false;
+    $('fieldResult').querySelector('[data-fieldclose]').focus({ preventScroll: true });
   }
   function toast(text, type, node) {
     var d = document.createElement(node ? 'button' : 'div');
     d.className = 'toast ' + (type || ''); d.textContent = text; if (node) d.dataset.node = node;
     $('toasts').appendChild(d);
     while ($('toasts').children.length > (window.innerWidth < 900 ? 2 : 3)) $('toasts').removeChild($('toasts').firstChild);
-    setTimeout(function () { d.classList.add('out'); setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 500); }, 5200);
+    // a message waits while it is being read: pointed at, or focused
+    var timer, go = function (ms) { clearTimeout(timer); timer = setTimeout(function () { d.classList.add('out'); timer = setTimeout(function () { d.remove(); }, 500); }, ms); };
+    var hold = function () { clearTimeout(timer); d.classList.remove('out'); }, free = function () { if (!d.matches(':hover') && document.activeElement !== d) go(2500); };
+    d.addEventListener('mouseenter', hold); d.addEventListener('focus', hold); d.addEventListener('mouseleave', free); d.addEventListener('blur', free);
+    go(5200);
   }
   function useTool(id) {
     if (G.tool === 'inspect' || G.st.over) return;
-    if (G.view === 'start') return;
     var u = usable(G.tool, id), n = P.byId[id];
     if (!u.ok.length) { toast(u.list[0] ? u.list[0].why : 'Nothing for this tool to do on ' + n.name + '.', 'warn'); return; }
     if (G.tool === 'remove_dam') {
       var h = '<h2>Remove a dam</h2><p>' + esc(u.ok[0].desc) + '</p>';
       u.ok.forEach(function (a) {
-        h += '<div class="pick"><div class="ah"><b>' + esc(a.label.replace('Remove ', '')) + '</b><span class="cost">' + money(a.cost) + '</span></div><div class="btns"><button data-act="remove_dam" data-dam="' + a.dam + '" data-timing="winter">Draw down next winter</button><button class="alt" data-act="remove_dam" data-dam="' + a.dam + '" data-timing="now">Start now</button></div></div>';
+        h += '<div class="pick"><div class="ah"><b>' + esc(a.label.replace('Remove ', '')) + '</b><span class="cost">' + money(a.cost) + '</span></div><div class="btns"><button class="alt" data-act="remove_dam" data-dam="' + a.dam + '" data-timing="now">Start now</button><button data-act="remove_dam" data-dam="' + a.dam + '" data-timing="winter">Draw down next winter</button></div></div>';
       });
       return modal(h + '<div class="btns"><button class="alt" data-close>Cancel</button></div>');
     }
     doAct(G.tool);
   }
+  var lastBuy = -1e9;
   function doAct(type, dam, timing) {
+    if (performance.now() - lastBuy < 700) return; // the second half of a double-click
+    var m = E.mark(G.st, { type: type, node: G.sel, dam: dam }), pop = type === 'hatchery' ? JSON.parse(JSON.stringify(G.st.mon.obs[G.sel].pop)) : null;
     var r = E.act(G.st, R, { type: type, node: G.sel, dam: dam || undefined, timing: timing || undefined });
     if (!r.ok) { toast(r.why, 'warn'); return; }
     var n = P.byId[G.sel], W = E.when(R, G.st.t), label = E.ACTIONS[type].label;
     if (type === 'remove_dam') label = 'Removal of ' + n.dams.filter(function (d) { return d.id === dam; })[0].name + ' ordered' + (timing === 'now' ? ', starting now' : ' for next winter');
+    lastBuy = performance.now();
     if (type === 'hatchery') M.noteRelease(G.st, R, G.sel);
     var text = label + (type === 'remove_dam' ? '.' : ' in ' + n.name + '.');
-    G.news.unshift({ type: 'act', action: type, node: G.sel, when: W.year, text: text });
+    var uid = Date.now() + '-' + G.undo.length;
+    G.news.unshift({ type: 'act', action: type, node: G.sel, when: W.year, text: text, uid: uid });
+    G.undo = G.undo.filter(function (u) { return u.t === G.st.t; }); G.undo.push({ t: G.st.t, mark: m, cost: r.cost, pop: pop, uid: uid, short: (type === 'remove_dam' ? 'dam removal' : E.ACTIONS[type].label.toLowerCase()) + ', ' + money(r.cost) + ' back' });
+    if (G.coach && G.coach < 4) G.coach = 4;
     toast(text + '  −' + money(r.cost), 'act');
     scene.event('act');
     save(); render();
@@ -467,10 +562,10 @@
       var status = worst.length ? 'Held down by ' + worst.map(function (l) {
         return l.name.toLowerCase() + ' −' + Math.round(l.lost) + (l.src === 'review' ? ' (rough guess)' : '');
       }).join(' and ') : 'Nothing is holding this down.';
-      h += '<button class="phead" data-info="' + p[0] + '" data-tip="' + esc(status) + '" aria-description="' + esc(status) + '"><span class="k">' + p[1] + '</span><b>' +
-        (sure ? Math.round(q.v) : Math.round(q.lo) + '–' + Math.round(q.hi)) + '</b>' + range(q) + '</button>';
+      h += '<button class="phead" data-info="' + p[0] + '" data-why="' + esc(status) + '"><span class="k">' + p[1] + '</span><b>' +
+        (sure ? Math.round(q.v) : Math.round(q.lo) + '–' + Math.round(q.hi)) + ', ' + bandOf(q) + '</b>' + range(q) + '<span class="why">' + esc(status) + '</span></button>';
     });
-    h += '</div>';
+    h += '</div>' + (old ? '' : pendingDams(n));
     var GV = function (key, info, label, method, f) {
       var r = src.gauges[key]; if (!r) return '<button class="gauge unk" data-measure="' + method + '"><span class="k">' + label + '</span><b>?</b><span class="s">Not measured</span></button>';
       var a = f(r.v, E.when(R, r.t).season), old2 = !old && G.st.t - r.t > 1; return '<button class="gauge' + (old2 ? ' stale' : '') + '" data-info="' + info + '"><span class="k">' + label + '</span><b>' + a[0] + '</b><span class="s"><i class="dot" style="background:' + health(a[2] * 100) + '"></i>' + (old2 ? ago(r.t) : a[1]) + '</span></button>';
@@ -551,9 +646,9 @@
     }
     return NEWS_ART[event.type];
   }
-  function newsByYear(events, report) {
+  function newsByYear(events, reports) {
     var years = new Map();
-    if (report) years.set(report.year, { when: report.year, entries: [], choices: [], report: report });
+    reports.forEach(function (report) { years.set(report.year, { when: report.year, entries: [], choices: [], report: report }); });
     events.forEach(function (event, index) {
       var year = years.get(event.when);
       if (!year) {
@@ -584,7 +679,7 @@
       return '<li class="' + esc(entry.type) + '"><' + tag + ' class="entry"' + (entry.node ? ' data-node="' + esc(entry.node) + '" data-look' : '') + '><span class="t">' + esc(entry.text) + '</span></' + tag + '></li>';
     }).join('');
     return '<section class="news-year' + (index === 0 ? ' featured' : '') + '"><div class="news-year-heading">' + heading + '</div>' +
-      (entries ? '<ul>' + entries + '</ul>' : '') + (year.report ? newsReport(year.report) : '') + '</section>';
+      (entries ? '<ul>' + entries + '</ul>' : '') + (year.report ? (index < 2 ? newsReport(year.report) : '<details class="past-report" data-year="' + when + '"' + (G.openYears[year.when] ? ' open' : '') + '><summary data-sum="' + when + '">What changed in ' + when + '</summary>' + newsReport(year.report) + '</details>') : '') + '</section>';
   }
   function newsReport(report) {
     var h = '<div class="report"><h4>What changed</h4>';
@@ -599,22 +694,33 @@
     return h + '</div>';
   }
   function renderNews() {
-    var report = G.report && (G.report.items.length || G.report.unseen || G.report.noBase) ? G.report : null;
-    var years = newsByYear(G.news, report);
-    var h = years.length ? years.map(newsYear).join('') : '<p class="note">No river updates yet.</p>';
+    var reports = Object.keys(G.reports).map(function (y) { return G.reports[y]; }).filter(function (r) { return r.items.length || r.unseen || r.noBase; });
+    var years = newsByYear(G.news, reports).map(newsYear), older = years.splice(4);
+    var h = years.length ? years.join('') + (older.length ? '<details class="older" data-year="older"' + (G.openYears.older ? ' open' : '') + '><summary data-sum="older">Earlier years (' + older.length + ')</summary>' + older.join('') + '</details>' : '') : '<p class="note">No river updates yet.</p>';
     if (h !== lastNewsMarkup) {
       $('news-content').innerHTML = h;
       lastNewsMarkup = h;
     }
   }
 
+  /* The panels are rebuilt when something changes. Whoever had focus inside one
+     gets it back on the same control, so a passing season never moves them. */
+  var PANELS = ['tools', 'sheet', 'toolhint', 'detail', 'news-content', 'coachTop', 'coachTools', 'coachMap'], quiet = false;
+  function signature(el) { var d = {}; Object.keys(el.dataset).forEach(function (k) { if (['tip', 'blockedReason', 'why'].indexOf(k) < 0) d[k] = el.dataset[k]; }); return el.tagName + el.id + JSON.stringify(d); }
+  function focusable(box) { return Array.prototype.slice.call(box.querySelectorAll('button, summary, a[href], [tabindex]')); }
   function render(snap) {
-    var sc = M.estimate(G.st, R);
+    var sc = M.estimate(G.st, R), a = document.activeElement, box = a && PANELS.map($).filter(function (p) { return p.contains(a); })[0], sig, nth, tipOn = !$('tip').hidden;
+    if (box) { sig = signature(a); nth = focusable(box).filter(function (x) { return signature(x) === sig; }).indexOf(a); }
     renderTop(sc); renderMap(sc); renderScene(snap); renderTools(); renderDetail(sc); renderNews();
+    if (!box || a.isConnected) return;
+    var same = focusable(box).filter(function (x) { return signature(x) === sig && !x.disabled; }), to = same[nth] || same[0];
+    if (!to) to = !$('sheet').hidden ? $('sheetTitle') : $('tools').querySelector('[aria-pressed="true"]') || $('modes').querySelector('[aria-selected="true"]');
+    quiet = !tipOn; to.focus({ preventScroll: true }); quiet = false;
   }
 
   /* ---------- the clock ---------- */
   function tick() {
+    G.undo = [];
     var ev = E.step(G.st, R), W = E.when(R, G.st.t), win = false, boom = null;
     ev = ev.filter(function (x) { return x.type !== 'return' && x.type !== 'lost'; }); // found out by monitoring, not by magic
     var got = M.step(G.st, R);
@@ -631,16 +737,16 @@
     G.news = G.news.slice(0, 40);
     if (W.season === 0) {
       var now = E.snapshot(G.st, R);
-      if (G.yearSnap) { G.report = M.report(G.st, R, G.yearSnap, now, 5); G.report.year = W.year - 1; }
+      if (G.yearSnap) { var rep = M.report(G.st, R, G.yearSnap, now, 5); rep.year = W.year - 1; G.reports[rep.year] = rep; }
       G.yearSnap = now;
     }
     // a dam coming out is the big moment: go and watch it
     var jump = boom && (boom !== G.sel || G.view !== 'now');
     if (boom) { G.sel = boom; G.view = 'now'; if (G.speed > 1) setSpeed(1); }
     save(); render(jump);
-    if (boom) { if (window.matchMedia('(max-width: 899px)').matches) $('scenebox').scrollIntoView({ block: 'start' });
-      scene.event('blast'); $('scenebox').classList.remove('boom'); void $('scenebox').offsetWidth; $('scenebox').classList.add('boom'); }
-    if (mini && !boom && !win && !G.st.over && G.speed === 1 && $('field').hidden) showField(mini, true);
+    if (boom) { if (phone()) $('scenebox').scrollIntoView({ block: 'start' });
+      if (!S.still) { scene.event('blast'); $('scenebox').classList.remove('boom'); void $('scenebox').offsetWidth; $('scenebox').classList.add('boom'); } }
+    if (mini && !S.still && !boom && !win && !G.st.over && G.speed === 1 && $('field').hidden) showField(mini, true);
     if (win || G.st.over) { closeField(); setSpeed(0); showSummary(); }
   }
   var lastT = 0;
@@ -672,27 +778,28 @@
       if (actions) { actions.classList.add('dialog-actions'); body.appendChild(actions); }
     }
     title.id = 'modalTitle'; title.tabIndex = -1;
-    $('modal').hidden = false; card.scrollTop = 0;
+    $('modal').hidden = false; $('tip').hidden = true; behind(true); card.scrollTop = 0;
     var initialFocus = body.querySelector('[data-initial-focus]') || title;
     initialFocus.focus({ preventScroll: true });
   }
+  /* While a dialog is open nothing behind it can be reached. */
+  function behind(off) { ['top', 'stage', 'side'].forEach(function (id) { $(id).inert = off; }); document.querySelector('.foot').inert = off; }
   function closeModal() {
-    $('modal').hidden = true;
+    $('modal').hidden = true; behind(!$('splash').hidden);
     if (inMenu) { inMenu = false; $('menuBtn').focus({ preventScroll: true }); }
     else if (modalTrigger && modalTrigger.isConnected) modalTrigger.focus({ preventScroll: true });
     modalTrigger = null;
-    if (G.startOnClose) { G.startOnClose = false; setSpeed(1); }
   }
-  function showInfo(key) { var i = INFO[key]; if (i) modal('<h2>' + esc(i[0]) + '</h2><p>' + esc(i[1]) + '</p><div class="btns"><button data-close>Done</button></div>', 'compact'); }
+  function showInfo(key, why) { var i = INFO[key]; if (i) modal('<h2>' + esc(i[0]) + '</h2>' + (why ? '<p class="dialog-notice"><b>' + esc(P.byId[G.sel].name) + ':</b> ' + esc(why) + '</p>' : '') + '<p>' + esc(i[1]) + '</p><div class="btns"><button data-close>Done</button></div>', 'compact'); }
   /* The restoration guide: one lesson per tool. */
   function showLesson(id) {
     var l = L.LESSONS[id], t = TOOLS.filter(function (x) { return x.id === id; })[0], list = TOOLS.filter(function (x) { return L.LESSONS[x.id]; }), i = list.indexOf(t), next = list[(i + 1) % list.length];
-    var h = '<div class="ltabs" role="tablist" aria-label="Restoration actions">' + list.map(function (x) { return '<button role="tab" aria-selected="' + (x === t) + '" aria-label="' + esc(x.name) + '" title="' + esc(x.name) + '" data-learn="' + x.id + '">' + x.icon + '</button>'; }).join('') + '</div>';
+    var h = '<div class="ltabs" role="tablist" aria-label="Restoration actions">' + list.map(function (x) { return '<button role="tab" aria-selected="' + (x === t) + '" tabindex="' + (x === t ? 0 : -1) + '" data-learn="' + x.id + '"><span aria-hidden="true">' + x.icon + '</span>' + esc(x.name) + '</button>'; }).join('') + '</div>';
     h += '<h2>' + esc(l.title) + '</h2><p>' + esc(l.what) + '</p><div class="ba"><figure>' + L.picture(l.a) + '<figcaption>Before</figcaption></figure><figure>' + L.picture(l.b) + '<figcaption>After</figcaption></figure></div>';
     h += '<h3>Why it works</h3><ol class="steps">' + l.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>';
     h += '<dl class="lfacts"><dt>Helps</dt><dd>' + esc(l.helps) + '</dd><dt>How long</dt><dd>' + esc(l.time) + '</dd><dt>Watch out</dt><dd>' + esc(l.watch) + '</dd><dt>Where</dt><dd>' + esc(l.where) + '</dd><dt>Check it with</dt><dd>' + l.measure.map(function (m) { return M.METHODS[m].icon + ' ' + M.METHODS[m].name; }).join(', ') + ', starting before you act</dd></dl>';
     h += '<div class="real"><b>On the real Klamath</b><p>' + esc(l.real) + '</p></div>';
-    modal(h + '<div class="btns"><button data-close>Back to the river</button><button class="alt" data-learn="' + next.id + '">Next: ' + esc(next.name) + '</button></div>');
+    modal(h + '<div class="btns"><button class="alt" data-learn="' + next.id + '">Next: ' + esc(next.name) + '</button><button data-close>Back to the river</button></div>');
   }
   function showIntro() {
     modal('<h2>Restore the Klamath</h2>' +
@@ -700,7 +807,7 @@
       '<p>You have ' + R.years + ' years. Bring back the river\'s <b>natural form</b>, its <b>water quality</b> and its <b>native community</b>.</p>' +
       '<ol><li><b>Pick a reach</b> on the map. Drag the river view to spin it, or look from above.</li><li><b>Monitor.</b> You can see mud, algae and trees from the bank, but not the oxygen or who swims below. Send a crew to find out. Each program has its own yearly cost, repeats by itself, and is paid from a separate monitoring budget.</li><li><b>Restore.</b> Pick a tool and press Apply. Measure first, so you can show what your work did.</li><li><b>Let time run.</b> Scores are shown as a likely range that narrows as you measure more. Each winter you get a report on what the evidence shows.</li></ol>' +
       '<p class="note">Water flows downhill: what you fix upstream reaches everything below it. And nothing is instant. Trees take years to give shade, and fish return over generations.</p>' +
-      '<div class="btns"><button data-close>' + (G.startOnClose ? 'Start' : 'Back to the river') + '</button></div>');
+      '<div class="btns"><button data-close>' + (G.coach === 1 ? 'Start' : 'Back to the river') + '</button></div>');
   }
   function showReal() {
     modal('<h2>How real is this?</h2>' +
@@ -717,12 +824,17 @@
       '<button class="menu-close" data-close aria-label="Close menu">×</button></header>' +
       '<nav class="menu" aria-label="Game menu"><button data-open="summary">Progress so far</button>' +
       '<button data-open="intro">How to play</button><button data-learn="remove_dam">Restoration guide</button>' +
-      '<button data-open="real">How real is this?</button></nav>' +
-      '<div class="menu-footer"><button data-open="new">Start a new game</button></div>', 'menu');
+      '<button data-open="real">How real is this?</button><button data-open="settings">Settings</button><button id="releaseBtn" data-open="releases">Release notes</button></nav>' +
+      '<div class="menu-footer"><p class="savedline">' + (saved ? '✓ Saved on this device, ' + E.when(R, G.st.t).seasonName.toLowerCase() + ' ' + E.when(R, G.st.t).year : 'Not saved: this browser is blocking storage.') + '</p><button class="danger" data-open="new">Start a new game</button></div>', 'menu');
+    initReleaseBadge();
+  }
+  function showSettings(focusOn) {
+    var row = function (k, name, note) { return '<div class="setting"><span><b id="set-' + k + '">' + name + '</b><small>' + note + '</small></span><button role="switch" data-setting="' + k + '" aria-checked="' + S[k] + '" aria-labelledby="set-' + k + '"' + (focusOn === k ? ' data-initial-focus' : '') + '>' + (S[k] ? 'On' : 'Off') + '</button></div>'; };
+    modal('<h2>Settings</h2>' + row('still', 'Still view', 'Stops the river, the map and the fieldwork from moving.') + row('keys', 'Keyboard shortcuts', 'Space plays and pauses. 1, 2 and 3 set the speed.') + '<div class="btns"><button data-close>Done</button></div>', 'compact');
   }
   function showNewConfirm() {
     modal('<h2>Start a new game?</h2><p class="dialog-notice">Starting over replaces your current save and clears your progress on this river.</p>' +
-      '<div class="btns"><button class="alt" data-close data-initial-focus>Keep playing</button><button data-open="newyes">Start new game</button></div>', 'compact');
+      '<div class="btns"><button class="alt" data-close data-initial-focus>Keep playing</button><button class="danger" data-open="newyes">Start new game</button></div>', 'compact');
   }
   var releasesUrl = 'https://github.com/stephenhsklarew/riverwoven/releases';
   var releasesApi = 'https://api.github.com/repos/stephenhsklarew/riverwoven/releases?per_page=100';
@@ -740,9 +852,9 @@
     });
   }
   function setReleaseBadge(version, description) {
-    var button = $('releaseBtn');
-    button.textContent = version;
-    button.setAttribute('aria-label', 'Release notes. ' + description + ' ' + version);
+    var button = $('releaseBtn'); if (!button) return;
+    button.textContent = 'Release notes · ' + version;
+    button.setAttribute('aria-label', 'Release notes · ' + version + ', ' + description.toLowerCase());
   }
   function loadReleases() {
     if (!releaseRequest) {
@@ -757,17 +869,17 @@
     return releaseRequest;
   }
   function initReleaseBadge() {
-    var localVersion = $('releaseBtn').dataset.localVersion;
+    var localVersion = document.body.dataset.localVersion;
     if (localVersion) setReleaseBadge(localVersion, 'Local build');
     else fetch('package.json').then(function (response) {
       if (response.ok) return response.json();
     }).then(function (app) {
       if (!latestRelease && app && app.version) setReleaseBadge('v' + app.version, 'Local build');
     }).catch(function () {});
-    loadReleases().catch(function () {});
+    loadReleases().then(function (list) { if (list.length) setReleaseBadge(list[0].tag_name, 'Latest GitHub release'); }).catch(function () {});
   }
-  var releaseMarkdown = window.markdownit({ html: false }).disable('image');
-  releaseMarkdown.core.ruler.push('release_heading_levels', function (state) {
+  var releaseMarkdown = window.markdownit ? window.markdownit({ html: false }).disable('image') : null; // the game runs without it
+  if (releaseMarkdown) releaseMarkdown.core.ruler.push('release_heading_levels', function (state) {
     state.tokens.forEach(function (token) {
       if (token.type === 'heading_open' || token.type === 'heading_close') {
         token.tag = 'h' + Math.min(6, Math.max(4, Number(token.tag[1]) + 2));
@@ -777,7 +889,6 @@
   function showReleaseNotes() {
     modal('<h2>Release notes</h2><div id="releaseNotes"><p role="status">Loading GitHub releases…</p></div>' +
       '<div class="btns"><a class="dialog-link" href="' + releasesUrl + '" target="_blank" rel="noopener noreferrer">View on GitHub</a><button data-close>Done</button></div>');
-    modalTrigger = $('releaseBtn');
     var notes = $('releaseNotes');
     loadReleases().then(function (releases) {
       if (!notes.isConnected) return;
@@ -785,18 +896,18 @@
         var name = release.name || release.tag_name;
         var title = name === release.tag_name || name.endsWith(' ' + release.tag_name) ? name : release.tag_name + ' · ' + name;
         var date = new Date(release.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
-        var copy = releaseMarkdown.render((release.body || '').trim() || 'No notes were provided for this release.');
+        var copy = releaseMarkdown ? releaseMarkdown.render((release.body || '').trim() || 'No notes were provided for this release.') : '<p>' + esc(release.body || '') + '</p>';
         return '<article class="release-entry"><h3>' + esc(title) + '</h3><time datetime="' + esc(release.published_at) + '">' + date + '</time>' +
           '<div class="release-copy">' + copy + '</div></article>';
       }).join('') : '<p role="status">No GitHub releases have been published yet.</p>';
     }).catch(function () {
-      if (notes.isConnected) notes.innerHTML = '<p role="status">Couldn’t load the release notes. Try again or view them on GitHub.</p>';
+      if (notes.isConnected) notes.innerHTML = '<p role="status">Couldn’t load the release notes.</p><p><button class="undo" data-open="releases">Try again</button></p>';
     });
   }
   /* ---------- the game-over splash ---------- */
   var PLANS = 500, MAX_MS = 25000, searching = 0;
   var WORK = [['remove_dam', 'Dams removed'], ['env_flow', 'Water returned'], ['plant', 'Banks planted'], ['floodplain', 'Floodplain reopened'], ['marsh', 'Marsh restored'], ['runoff', 'Farm runoff cut'], ['invasive', 'Non-natives controlled'], ['hatchery', 'Hatchery releases']];
-  function closeSplash() { $('splash').hidden = true; document.body.classList.remove('covered'); }
+  function closeSplash() { var was = !$('splash').hidden; $('splash').hidden = true; document.body.classList.remove('covered'); if (was) { behind(false); $('menuBtn').focus({ preventScroll: true }); } }
   function showSplash() {
     var st = G.st, me = B.describe(st, R), c = E.contributions(st, R), kinds = { wet: 0, normal: 0, dry: 0, drought: 0 }, y, h = '';
     for (y = R.startYear + 1; y <= R.startYear + R.years; y++) kinds[E.yearType(R, st.seed, y)]++;
@@ -805,10 +916,10 @@
     h += '<p class="over">Game over, ' + E.when(R, st.t).year + '</p><h2>' + title + '</h2><p class="lead">' + (st.won ? 'You met all three targets in <b>' + st.wonAt + '</b>, ' + (st.wonAt - R.startYear) + ' years in.' : met ? 'You met ' + met + ' of the 3 targets.' : 'None of the 3 targets was met.') + '</p>';
     h += '<div class="versus"><div class="vs you"><span>Your river</span><b style="color:' + bright(me.basin.overall) + '">' + Math.round(me.basin.overall) + '</b><small>overall health in ' + (R.startYear + R.years) + '</small></div><div class="vs best" id="bestBox"></div></div>';
     h += '<div id="verdict"></div><div id="splashRows"></div>';
-    h += '<div class="btns"><button class="big" data-open="newyes">Start a new game</button><button class="alt" data-splashclose>Look at the river</button></div>';
+    h += '<div class="btns"><button class="alt" data-splashclose>Look at the river</button><button class="big" data-open="newyes">Start a new game</button></div>';
     h += '<div id="splashPlan"></div>';
     h += '<p class="fine">Your game had ' + kinds.wet + ' wet, ' + kinds.normal + ' average, ' + kinds.dry + ' dry and ' + kinds.drought + ' drought years. Left alone, the river would have ended at ' + Math.round(c.nothing) + '. These are the true scores, from a survey of every reach.</p>';
-    $('splashBody').innerHTML = h; inMenu = false; $('modal').hidden = true; $('splash').hidden = false; document.body.classList.add('covered'); $('splash').scrollTop = 0; $('splashBody').querySelector('.big').focus({ preventScroll: true });
+    $('splashBody').innerHTML = h; inMenu = false; $('modal').hidden = true; $('splash').hidden = false; behind(true); document.body.classList.add('covered'); $('splash').scrollTop = 0; $('splashBody').querySelector('.big').focus({ preventScroll: true });
     splashRows(me, null);
     if (st.best) return splashBest(me, st.best, c.nothing);
     $('bestBox').innerHTML = '<span>Best plan found</span><b class="wait">…</b><small id="tries">Generating the optimal plan…</small><i class="prog"><i id="triesBar"></i></i>';
@@ -876,11 +987,11 @@
     h += '<h2>' + (st.won ? 'The Klamath is restored' : st.over ? 'The game is over' : 'Progress so far') + '</h2>';
     if (st.won) h += '<p>All three targets were met in <b>' + st.wonAt + '</b>, ' + (st.wonAt - R.startYear) + ' years in.' + (st.over ? '' : ' You can keep playing to ' + (R.startYear + R.years) + '.') + '</p>';
     else if (st.over) h += '<p>It is ' + W.year + ' and the river did not reach all three targets. Look at which score fell short, and what was holding it down.</p>';
-    h += '<table class="sum"><tr><th></th><th>' + R.startYear + '</th><th>' + W.year + '</th><th>Target</th></tr>';
+    h += '<table class="sum"><tr><th>Score</th><th>' + R.startYear + '</th><th>' + W.year + '</th><th>Target</th></tr>';
     PILLARS.forEach(function (p) {
       var q = est[p[0]], a = end ? st.start.basin[p[0]] : st.mon.est0.basin[p[0]].v, b = end ? sc[p[0]] : q.v, t = R.targets[p[0]];
-      if (!end) { h += '<tr><td>' + p[1] + '</td><td>about ' + Math.round(a) + '</td><td><b style="color:' + health(b) + '">' + Math.round(q.lo) + '–' + Math.round(q.hi) + '</b></td><td>' + t + '</td></tr>'; return; }
-      h += '<tr><td>' + p[1] + '</td><td>' + Math.round(a) + '</td><td><b style="color:' + health(b) + '">' + Math.round(b) + '</b></td><td class="' + (b >= t ? 'met' : '') + '">' + t + (b >= t ? ' ✓' : '') + '</td></tr>';
+      if (!end) { h += '<tr><td>' + p[1] + '</td><td>about ' + Math.round(a) + '</td><td><b>' + Math.round(q.lo) + '–' + Math.round(q.hi) + '</b> ' + bandOf(q) + range(q, t) + '</td><td>' + t + '</td></tr>'; return; }
+      h += '<tr><td>' + p[1] + '</td><td>' + Math.round(a) + '</td><td><b>' + Math.round(b) + '</b> ' + band(Math.round(b)) + bar(b / 100) + '</td><td class="' + (b >= t ? 'met' : '') + '">' + t + (b >= t ? ' ✓' : '') + '</td></tr>';
     });
     h += '</table>';
     if (!end) h += '<p>These are estimates from what you have measured and the five-year reviews. The true scores are revealed when the river is restored or time runs out.</p>';
@@ -893,14 +1004,25 @@
       });
       h += '</ul><p class="note">Points of overall health that would be missing without each group of actions. They overlap, because the actions help each other: cleaner water from upstream is worth more once fish can reach it.</p>';
     }
-    h += '<div class="btns">' + (st.over ? '' : '<button data-close>Keep playing</button>') + '<button class="' + (st.over ? '' : 'alt') + '" data-open="' + (st.over ? 'newyes' : 'new') + '">New game</button>' + (st.over ? '<button class="alt" data-close>Look at the river</button>' : '') + '</div>';
+    h += '<div class="btns">' + '<button class="alt" data-open="new">New game</button><button data-close>Keep playing</button>' + '</div>';
     modal(h);
   }
 
   /* ---------- input ---------- */
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],[data-learn],#menuBtn,#scene');
+    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],[data-learn],[data-undo],[data-more],[data-untool],[data-canceldam],[data-still],[data-setting],[data-showmap],[data-coachskip],#menuBtn,#scene');
+    if (!t && ev.target.closest('#map')) t = nearestReach(ev);
     if (!t) return;
+    if (t.matches('g.node') && ev.detail) t = nearestReach(ev) || t;
+    var byKey = ev.detail === 0; // pressed from the keyboard or by assistive technology
+    if (t.dataset.undo !== undefined) return undoLast();
+    if (t.dataset.more !== undefined) { G.more = !more(); return render(); }
+    if (t.dataset.untool !== undefined) { var from = G.mode === 'monitor' ? '[data-method="' + G.method + '"]' : '[data-tool="' + G.tool + '"]'; if (G.mode === 'monitor') G.method = null; else G.tool = 'inspect'; render(); quiet = true; $('tools').querySelector(from).focus({ preventScroll: true }); quiet = false; return; }
+    if (t.dataset.canceldam) return cancelDam(t.dataset.canceldam);
+    if (t.dataset.still !== undefined) return setSetting('still', !S.still);
+    if (t.dataset.setting) { setSetting(t.dataset.setting, !S[t.dataset.setting]); return showSettings(t.dataset.setting); }
+    if (t.dataset.showmap !== undefined) return $('mapbox').scrollIntoView({ behavior: S.still ? 'auto' : 'smooth', block: 'start' });
+    if (t.dataset.coachskip !== undefined) return coach(0);
     if (t.id === 'menuBtn') return showMenu();
     if (t.id === 'scene') { var r = t.getBoundingClientRect(); if (!(scene.dragged && scene.dragged())) scene.poke(ev.clientX - r.left, ev.clientY - r.top); return; }
     if (t.dataset.apply !== undefined) return useTool(G.sel);
@@ -912,52 +1034,86 @@
       if (o === 'releases') return showReleaseNotes();
       if (o === 'intro') return showIntro();
       if (o === 'real') return showReal();
+      if (o === 'settings') return showSettings();
       if (o === 'summary') return showSummary();
       if (o === 'new') return showNewConfirm();
-      if (o === 'newyes') { searching++; inMenu = false; $('modal').hidden = true; closeSplash(); newGame(); G.startOnClose = true; return showIntro(); }
+      if (o === 'newyes') { searching++; inMenu = false; $('modal').hidden = true; closeSplash(); modalTrigger = null; newGame(); return showIntro(); }
     }
-    if (t.dataset.info) return showInfo(t.dataset.info);
+    if (t.dataset.info) return showInfo(t.dataset.info, t.dataset.why);
     if (t.dataset.speed) return setSpeed(+t.dataset.speed);
-    if (t.dataset.mode) { G.mode = t.dataset.mode; return render(); }
-    if (t.dataset.method) { G.method = G.method === t.dataset.method ? null : t.dataset.method; return render(); }
-    if (t.dataset.measure) { G.mode = 'monitor'; G.method = t.dataset.measure; G.view = 'now'; render(); return $('tools').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    if (t.dataset.mode) { G.mode = t.dataset.mode; G.refused = null; return render(); }
+    if (t.dataset.method) { G.method = G.method === t.dataset.method ? null : t.dataset.method; return picked(G.method, byKey); }
+    if (t.dataset.measure) { G.mode = 'monitor'; G.method = t.dataset.measure; return picked(true, byKey, true); }
     if (t.dataset.start) return startProgram(t.dataset.start);
     if (t.dataset.watch) { var pr = G.st.mon.programs.filter(function (p) { return p.id === +t.dataset.watch; })[0]; if (pr) { G.sel = pr.node; G.view = 'now'; render(); showField(pr.last, false); } return; }
-    if (t.dataset.stop) { M.stop(G.st, +t.dataset.stop); save(); return render(); }
+    if (t.dataset.stop) { var off = M.stop(G.st, +t.dataset.stop); if (off) { G.undo.push({ t: G.st.t, stopped: off, short: 'stopping ' + M.METHODS[off.method].name.toLowerCase() }); toast(M.METHODS[off.method].name + ' stopped. Its readings are kept.', 'mon'); } save(); return render(); }
     if (t.dataset.learn) return showLesson(t.dataset.learn);
     if (t.dataset.splashclose !== undefined) return closeSplash();
     if (t.dataset.fieldskip !== undefined) return field.skip();
     if (t.dataset.fieldclose !== undefined) return closeField();
-    if (t.dataset.tool && t.getAttribute('aria-disabled')) { if (!window.matchMedia('(hover: hover)').matches) toast(t.dataset.blockedReason, 'warn'); return; }
-    if (t.dataset.tool) { G.tool = G.tool === t.dataset.tool ? 'inspect' : t.dataset.tool; return render(); }
+    if (t.dataset.tool && t.getAttribute('aria-disabled')) { G.refused = { node: G.sel, tool: t.dataset.tool }; if (G.tool === t.dataset.tool) G.tool = 'inspect'; return render(); }
+    if (t.dataset.tool) { G.tool = G.tool === t.dataset.tool ? 'inspect' : t.dataset.tool; return picked(G.tool !== 'inspect', byKey); }
     if (t.dataset.view) { G.view = t.dataset.view; return render(true); }
     if (t.dataset.act) { closeModal(); return doAct(t.dataset.act, t.dataset.dam, t.dataset.timing); }
     if (t.dataset.node) {
       var same = G.sel === t.dataset.node, look = t.dataset.look !== undefined || t.classList.contains('toast');
-      G.sel = t.dataset.node; G.view = 'now'; if (!same && fieldRes) closeField(); var no = blocked(G.tool); if (no && !no.poor) G.tool = 'inspect'; save(); render(!same);
-      if (window.matchMedia('(max-width: 899px)').matches && !t.closest('#mapbox')) $('scenebox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      G.sel = t.dataset.node; G.view = 'now'; if (!same && fieldRes) closeField(); var no = blocked(G.tool); if (no && !no.poor) G.tool = 'inspect'; G.refused = null; if (G.coach === 1) G.coach = G.tool === 'inspect' ? 2 : 3; save(); render(!same);
+      if (phone() && !t.closest('#mapbox') && !t.closest('#chips')) $('scenebox').scrollIntoView({ behavior: S.still ? 'auto' : 'smooth', block: 'start' });
     }
   });
+  /* A tool or a measurement was picked: back to the present, details over the river. */
+  function picked(on, byKey, jump) {
+    G.refused = null; if (on) { G.view = 'now'; if (G.coach === 1 || G.coach === 2) G.coach = 3; } else if (G.coach === 3) G.coach = 2;
+    render();
+    if (!on) return;
+    if (byKey || jump) { quiet = true; $('sheetTitle').focus({ preventScroll: true }); quiet = false; }
+    var box = $('scenebox').getBoundingClientRect(), bar = phone() ? 60 : 80;
+    if (jump || box.top < bar - 4 || (phone() && box.top > bar + 40) || box.bottom > window.innerHeight + 4) $('scenebox').scrollIntoView({ behavior: S.still ? 'auto' : 'smooth', block: 'start' });
+  }
+  /* A finger is wider than a river: take the reach nearest to the touch. */
+  var reachPoints = null;
+  function nearestReach(ev) {
+    var map = $('map'), label = ev.target.closest('.lbl'), scale = map.getBoundingClientRect().width / map.viewBox.baseVal.width, best = null, at = 30; // pixels
+    if (label) return label;
+    if (!reachPoints) { reachPoints = []; map.querySelectorAll('g.node').forEach(function (g) { var p = g.querySelector('.hit'), n = p.getTotalLength(), k = Math.ceil(n / 12); for (var i = 0; i <= k; i++) { var q = p.getPointAtLength(n * i / k); reachPoints.push([g, q.x, q.y]); } var lake = P.byId[g.dataset.node].lake; if (lake) reachPoints.push([g, lake[0], lake[1]]); }); }
+    var m = map.getScreenCTM().inverse(), x = m.a * ev.clientX + m.e, y = m.d * ev.clientY + m.f;
+    reachPoints.forEach(function (q) { var d = Math.hypot(q[1] - x, q[2] - y) * scale; if (d < at) { at = d; best = q[0]; } });
+    return best;
+  }
+  document.addEventListener('toggle', function (ev) { var d = ev.target; if (d.matches && d.matches('details[data-year]')) { if (d.open) G.openYears[d.dataset.year] = 1; else delete G.openYears[d.dataset.year]; } }, true);
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Tab' && !$('modal').hidden) {
-      var controls = $('modalCard').querySelectorAll('button:not(:disabled), a[href]');
+    var dialog = !$('modal').hidden ? $('modalCard') : !$('splash').hidden ? $('splash') : null;
+    if (ev.key === 'Tab' && dialog) {
+      var controls = dialog.querySelectorAll('button:not(:disabled):not([tabindex="-1"]), a[href], summary');
       var current = Array.prototype.indexOf.call(controls, document.activeElement);
       if (controls.length && (current === -1 || current === (ev.shiftKey ? 0 : controls.length - 1))) {
         ev.preventDefault(); controls[ev.shiftKey ? controls.length - 1 : 0].focus();
       }
     }
+    var tab = ev.target.closest && ev.target.closest('[role="tab"]');
+    if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(ev.key) >= 0) {
+      ev.preventDefault();
+      var list = tab.closest('[role="tablist"]'), tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]')), i = tabs.indexOf(tab), id = list.id;
+      i = ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1 : (i + (ev.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+      tabs[i].click();
+      (id ? $(id) : $('modalCard')).querySelector('[role="tab"][aria-selected="true"]').focus();
+      return;
+    }
     if (ev.key === 'Escape' && !$('tip').hidden) { $('tip').hidden = true; return; }
-    if (ev.key === 'Escape') { if (!$('splash').hidden) closeSplash(); else if (!$('modal').hidden) closeModal(); else if (!$('field').hidden) closeField(); else if (G.tool !== 'inspect') { G.tool = 'inspect'; render(); } }
+    if (ev.key === 'Escape') { if (!$('splash').hidden) closeSplash(); else if (!$('modal').hidden) closeModal(); else if (!$('field').hidden) closeField(); else if (!$('sheet').hidden) $('sheet').querySelector('[data-untool]').click(); }
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('g.node')) { ev.preventDefault(); ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); return; }
-    if (ev.key === ' ' && $('modal').hidden && (ev.target === document.body || ev.target.id === 'scene' || (ev.target.closest && ev.target.closest('#timebar')))) { ev.preventDefault(); setSpeed(G.speed ? 0 : (G.lastSpeed || 1)); }
-    if ($('modal').hidden && ['1', '2', '3'].indexOf(ev.key) >= 0 && ev.target === document.body) setSpeed(+ev.key);
+    if (S.keys && ev.key === ' ' && !dialog && (ev.target === document.body || ev.target.id === 'scene' || (ev.target.closest && ev.target.closest('#timebar')))) { ev.preventDefault(); setSpeed(G.speed ? 0 : (G.lastSpeed || 1)); }
+    if (S.keys && !dialog && ['1', '2', '3'].indexOf(ev.key) >= 0 && ev.target === document.body) setSpeed(+ev.key);
   });
 
   var budgetTip = 'Projects: you start with ' + money(R.startBudget) + ' and receive ' + money(R.annualBudget) + ' every winter. What you do not spend carries over, so you can save for a dam.\n\nMonitoring: ' + small(M.yearly(R)) + ' a year, kept separate. Running programs are paid from it each winter, and whatever is left at the end of the year is lost.';
   $('budgetBox').dataset.tip = budgetTip;
   $('budgetBox').setAttribute('aria-description', budgetTip);
   function tipFor(el) {
-    var t = el && el.closest && el.closest('[data-tip]'), b = $('tip'); if (!t) { b.hidden = true; return; }
+    var t = el && el.closest && el.closest('[data-tip]'), b = $('tip');
+    if (quiet) return;
+    // a chosen tool shows its details over the river; on touch the line under the tools does the job
+    if (!t || (t.matches('.tool') && (t.getAttribute('aria-pressed') === 'true' || !window.matchMedia('(hover: hover)').matches))) { b.hidden = true; return; }
     b.textContent = t.dataset.tip;
     var photo = ORGANISM_PHOTOS[t.dataset.organism];
     if (photo) {
@@ -983,9 +1139,14 @@
   document.addEventListener('focusout', hideTipOnLeave);
   document.addEventListener('scroll', function () { $('tip').hidden = true; }, true);
 
-  initReleaseBadge();
+  document.querySelector('.skip').addEventListener('click', function (ev) { ev.preventDefault(); $('stage').focus(); $('stage').scrollIntoView(); });
+  applyStill();
   buildMap();
-  if (load()) { G.yearSnap = E.snapshot(G.st, R); render(true); if (G.st.over) showSplash(); } else { newGame(); G.startOnClose = true; showIntro(); }
+  if (load()) {
+    G.yearSnap = E.snapshot(G.st, R); save(); render(true);
+    if (G.st.over) showSplash(); else if (G.st.t || G.st.log.length) toast('Welcome back. It is ' + E.when(R, G.st.t).seasonName.toLowerCase() + ' ' + E.when(R, G.st.t).year + ', and time is paused.', 'good');
+  } else { newGame(); showIntro(); }
+  window.riverWovenReady = true;
   requestAnimationFrame(loop);
   window.simRiverDebug = { G: G, tick: tick, scene: scene, setSpeed: setSpeed, field: function () { return field; } };
 })();

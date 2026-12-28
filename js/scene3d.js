@@ -33,7 +33,7 @@
     var renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
     renderer.setClearColor(0x000000, 0); renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
     var scene = new T.Scene(), cam = new T.PerspectiveCamera(34, 1.6, 1, 900);
-    var v = null, c = null, key = null, t = 0, last = 0, running = true, cw = 0, ch = 0;
+    var v = null, c = null, key = null, t = 0, last = 0, running = true, cw = 0, ch = 0, still = false, settle = 0, seen = '';
     var sky = [138, 194, 232], grassC = [110, 152, 84], leafC = [84, 142, 78], bareK = 0, snowK = 0, waterC = [70, 140, 180];
     var NUM = ['level', 'down', 'A', 'turb', 'pulse', 'riparian', 'flood', 'marsh', 'invasive', 'insects', 'dam', 'mud', 'flow'];
 
@@ -500,9 +500,10 @@
 
     /* ----- state in ----- */
     function set(view, snap) {
-      var fresh = !v || view.key !== key || snap, wasRes = v && v.res;
+      var sig = JSON.stringify(view), fresh = !v || view.key !== key || snap || (still && sig !== seen), wasRes = v && v.res; seen = sig;
       v = view; key = view.key;
       if (!fresh) return;
+      if (still) settle = 20; // nothing eases in while the view is still, so let it settle at once
       endBlast(); // a demolition belongs to the reach it happened on
       c = {}; var tg = targets(); NUM.forEach(function (k) { c[k] = tg[k]; });
       var s = SEASON[v.season]; sky = s.sky.slice(); grassC = s.grass.slice(); leafC = s.leaf.slice(); bareK = s.bare; snowK = s.snow; waterC = waterTarget();
@@ -514,7 +515,7 @@
     }
     function waterTarget() { return mix(mix([70, 140, 180], [104, 146, 50], v.A * (v.slack ? 0.95 : 0.55)), [150, 108, 62], clamp(v.turb + v.pulse * 0.8, 0, 1)); }
     function event(name) {
-      if (!v) return;
+      if (!v || still) return;
       if (name === 'fishkill') fish.forEach(function (f) { if (f.k === 'salmon' && Math.random() < 0.6) f.dead = 0.01; });
       if (name === 'blast' && !v.lake) { blast = { t: 0 }; c.dam = 1; c.level = RES; faceKey = ''; camera('angle'); cs.tth = Math.PI + 0.75; cs.tph = 0.42; cs.th = cs.tth; cs.ph = cs.tph; }
     }
@@ -616,11 +617,11 @@
     function frame(now) {
       if (!running) return;
       var dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
-      if (v && cw && !document.body.classList.contains('covered')) { update(dt); renderer.render(scene, cam); }
+      if (v && cw && !document.body.classList.contains('covered')) { if (still) { for (; settle > 0; settle--) update(0.05); cs.th = cs.tth; cs.ph = cs.tph; update(0); } else update(dt); renderer.render(scene, cam); }
       requestAnimationFrame(frame);
     }
     window.addEventListener('resize', resize); resize(); requestAnimationFrame(frame);
-    return { is3d: true, set: set, event: event, poke: poke, resize: resize, camera: camera, dragged: function () { var d = wasDrag; wasDrag = false; return d; }, stop: function () { running = false; },
+    return { is3d: true, setStill: function (on) { still = !!on; if (still) endBlast(); }, set: set, event: event, poke: poke, resize: resize, camera: camera, dragged: function () { var d = wasDrag; wasDrag = false; return d; }, stop: function () { running = false; },
       _debug: function () { return { fish: fish.length, trees: trees.filter(function (x) { return x.g > 0.5; }).length, osprey: osprey.mode, t: t, blast: blast ? blast.t : null, chunks: chunks.length, th: cs.th, ph: cs.ph }; } };
   }
   window.SimRiverScene3D = { create: create, ok: function () { try { var cv = document.createElement('canvas'); return !!(T && (cv.getContext('webgl2') || cv.getContext('webgl'))); } catch (e) { return false; } } };
