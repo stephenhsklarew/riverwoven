@@ -37,7 +37,6 @@
 
   /* ---------- explanations (PRD FR-23) ---------- */
   var INFO = {
-    budget: ['Two budgets', 'Projects: you start with ' + money(R.startBudget) + ' and receive ' + money(R.annualBudget) + ' every winter. What you do not spend carries over, so you can save for a dam. Monitoring: ' + small(M.yearly(R)) + ' a year, kept separate. Running programs are paid from it each winter, and whatever is left at the end of the year is lost.'],
     form: ['Natural form', 'How close the river is to the shape and behaviour it had before it was re-engineered: open to fish from the ocean, flowing and not impounded, rising and falling with the seasons, moving its sand and gravel, and connected to its floodplain and marshes.'],
     water: ['Water quality', 'Scored on the worst conditions of the past year, because that is what living things have to survive: the warmest water, the lowest oxygen, the heaviest algae and the muddiest flow.'],
     life: ['Native community', 'How much of what belongs here is here: native fish, native plants, aquatic insects and wildlife, each compared with what this reach would naturally hold. Non-native species and hatchery fish count against it.'],
@@ -94,17 +93,40 @@
   }
 
   /* ---------- top bar and clock ---------- */
+  function budgetAmount(value) {
+    var thousands = Math.round(Math.max(0, value) * 1000);
+    return thousands === 0 ? '$0' : thousands < 1000 ? '$' + thousands + 'k' : '$' + thousands / 1000 + 'M';
+  }
+  function budgetSummary(name, total, left) {
+    var spent = Math.max(0, total - left), percent = total > 0 ? E.clamp(spent / total) * 100 : 0;
+    return '<div class="budget-summary"><div class="budget-heading"><b>' + name + '</b><span>' + budgetAmount(total) + ' total</span></div>' +
+      '<div class="budget-track" aria-hidden="true"><span style="width:' + percent.toFixed(2) + '%"></span></div>' +
+      '<div class="budget-amounts"><span>Spent <b>' + budgetAmount(spent) + '</b></span><span>Left <b>' + budgetAmount(left) + '</b></span></div></div>';
+  }
   function renderTop(sc) {
     var W = E.when(R, G.st.t), yt = E.yearType(R, G.st.seed, W.year);
     $('when').textContent = W.seasonName + ' ' + W.year;
     $('yeartype').textContent = G.st.over ? 'Game over' : yt === 'normal' ? '' : E.YEAR_TYPES[yt].label.replace(/^an? /, '');
     $('yeartype').className = 'yt ' + yt;
-    $('budget').textContent = money(G.st.budget); $('monbudget').textContent = small(G.st.mon.budget);
-    $('scores').innerHTML = PILLARS.map(function (p) {
+    var projectsTotal = R.startBudget + (W.year - R.startYear) * R.annualBudget;
+    $('budgetBox').innerHTML = budgetSummary('Projects', projectsTotal, G.st.budget) + budgetSummary('Monitoring', M.yearly(R), G.st.mon.budget);
+    var scores = $('scores');
+    PILLARS.forEach(function (p, index) {
+      var score = scores.children[index];
+      if (!score) {
+        score = document.createElement('div');
+        score.className = 'score';
+        score.tabIndex = 0;
+        score.setAttribute('role', 'group');
+        score.setAttribute('aria-label', p[1]);
+        score.dataset.tip = INFO[p[0]][1];
+        score.setAttribute('aria-description', score.dataset.tip);
+        scores.appendChild(score);
+      }
       var q = sc.basin[p[0]], v = q.v, t = R.targets[p[0]], lo = Math.round(q.lo), hi = Math.round(q.hi), st = q.lo >= t ? 'target met' : q.hi >= t ? 'maybe met, target ' + t : 'target ' + t;
-      return '<button class="score" data-info="' + p[0] + '"><span class="k">' + p[1] + '</span>' + range(q, t) +
-        '<b>' + (hi - lo < 2 ? Math.round(v) : lo + '–' + hi) + '</b><span class="tg' + (q.lo >= t ? ' met' : '') + '">' + st + '</span></button>';
-    }).join('');
+      score.innerHTML = '<span class="k">' + p[1] + '</span><b>' + (hi - lo < 2 ? Math.round(v) : lo + '–' + hi) + '</b>' + range(q, t) +
+        '<span class="tg' + (q.lo >= t ? ' met' : '') + '">' + st + '</span>';
+    });
     renderSpeed();
   }
   // a likely range: solid up to the low end, hatched to the high end
@@ -234,21 +256,31 @@
     if (type === 'remove_dam' && !a && P.byId[G.sel].dams.length) why = 'The dam here is staying: it controls the lake and irrigation supply.';
     return { why: why, poor: /^Costs/.test(why) };
   }
-  function toolButton(attr, id, t, cost, on, cls, tip) {
-    return '<button class="tool ' + cls + '" ' + attr + '="' + id + '" aria-pressed="' + on + '"' + (cls.indexOf('xed') >= 0 ? ' aria-disabled="true"' : '') + (tip ? ' data-tip="' + esc(tip) + '" aria-label="' + esc(t.name + '. ' + tip) + '"' : '') + '><span class="ic" aria-hidden="true">' + t.icon + '</span><span class="nm">' + t.name + '</span><span class="ct">' + (cost || '&nbsp;') + '</span></button>';
+  function restoreTip(id) {
+    var lesson = L.LESSONS[id];
+    return lesson ? lesson.what + '\n\nHelps: ' + lesson.helps + '\nTiming: ' + lesson.time + '\nWatch out: ' + lesson.watch : 'Inspect a reach and its available readings.';
+  }
+  function monitorDescription(method) {
+    return method.desc + ' ' + (method.season === null ? 'Reports every season.' : 'Goes out every ' + E.SEASONS[method.season].toLowerCase() + '.');
+  }
+  function toolButton(attr, id, t, cost, on, cls, tip, reason) {
+    var description = esc(reason ? reason + '\n\n' + tip : tip);
+    return '<button class="tool ' + cls + '" ' + attr + '="' + id + '" aria-pressed="' + on + '"' + (cls === 'xed' ? ' aria-disabled="true"' : '') +
+      ' data-tip="' + description + '" aria-description="' + description + '"' + (reason ? ' data-blocked-reason="' + esc(reason) + '"' : '') +
+      '><span class="ic" aria-hidden="true">' + t.icon + '</span><span class="nm">' + t.name + '</span><span class="ct">' + (cost || '&nbsp;') + '</span></button>';
   }
   function renderTools() {
     var n = P.byId[G.sel], h, mon = G.mode === 'monitor';
     Array.prototype.forEach.call(document.querySelectorAll('#modes [data-mode]'), function (b) { b.setAttribute('aria-selected', String(b.dataset.mode === G.mode)); });
     if (mon) {
-      $('tools').innerHTML = Object.keys(M.METHODS).map(function (id) { var t = M.METHODS[id], run = M.find(G.st, G.sel, id); return toolButton('data-method', id, t, run ? 'running' : small(t.vol || t.pro) + (t.vol ? '+' : '') + '/yr', G.method === id, run ? 'running' : '', ''); }).join('');
+      $('tools').innerHTML = Object.keys(M.METHODS).map(function (id) { var t = M.METHODS[id], run = M.find(G.st, G.sel, id); return toolButton('data-method', id, t, run ? 'running' : small(t.vol || t.pro) + (t.vol ? '+' : '') + '/yr', G.method === id, run ? 'running' : '', monitorDescription(t)); }).join('');
       $('toolhint').innerHTML = monitorHint(n); return;
     }
     $('tools').innerHTML = TOOLS.map(function (t) {
       var cost = t.cost || (E.ACTIONS[t.id] && E.ACTIONS[t.id].cost), no = blocked(t.id);
-      return toolButton('data-tool', t.id, t, cost ? '$' + cost + 'M' : '', G.tool === t.id, no ? (no.poor ? 'short' : 'xed') : '', no ? no.why : '');
+      return toolButton('data-tool', t.id, t, cost ? '$' + cost + 'M' : '', G.tool === t.id, no ? (no.poor ? 'short' : 'xed') : '', restoreTip(t.id), no && no.why);
     }).join('');
-    if (G.tool === 'inspect') h = '<b>Pick a tool</b> to use on ' + esc(n.name) + '. Crossed-out tools cannot be used here: point at one to see why.<span class="applyrow"><button class="learn" data-learn="remove_dam">📖 What does each of these do?</button></span>';
+    if (G.tool === 'inspect') h = '<b>Pick a tool</b> to use on ' + esc(n.name) + '. Hover over a tool to see what it does and whether it can be used here.';
     else {
       var u = usable(G.tool, G.sel), a = u.ok[0] || u.list[0], t = TOOLS.filter(function (x) { return x.id === G.tool; })[0];
       h = '<b>' + t.icon + ' ' + (a ? esc(a.label.replace(/^Remove .*/, 'Remove dam')) : t.name) + '.</b> ' + (a ? esc(a.desc) : '') + ' ';
@@ -257,7 +289,7 @@
       h += '<span class="applyrow"><button class="apply" data-apply' + (u.ok.length && !G.st.over ? '' : ' disabled') + '>Apply to ' + esc(n.name) + c + '</button>';
       if (u.ok.length) h += '<span class="yes">or pick another lit-up reach on the map.</span>';
       else h += '<span class="no">' + esc((blocked(G.tool) || {}).why || '') + '</span>';
-      h += '<button class="learn" data-learn="' + G.tool + '">📖 How this works</button></span>';
+      h += '</span>';
     }
     $('toolhint').innerHTML = h;
   }
@@ -279,7 +311,7 @@
     if (!id) h = '<b>Pick something to measure</b> on ' + esc(n.name) + '. It starts with a reading straight away, then repeats by itself every year. Measure <b>before</b> you change the river, or you cannot show what the change did.';
     else {
       var m = M.METHODS[id], run = M.find(G.st, n.id, id);
-      h = '<b>' + m.icon + ' ' + m.name + '.</b> ' + esc(m.desc) + ' ' + (m.season === null ? 'Reports every season.' : 'Goes out every ' + E.SEASONS[m.season].toLowerCase() + '.');
+      h = '<b>' + m.icon + ' ' + m.name + '.</b> ' + esc(monitorDescription(m));
       if (run) h += '<ul class="progs">' + progRow(run) + '</ul>';
       else {
         h += '<span class="crews">';
@@ -385,15 +417,38 @@
   function popWord(p) { return p <= 0 ? 'absent' : p < 0.05 ? 'a few' : p < 0.2 ? 'scarce' : p < 0.45 ? 'recovering' : p < 0.7 ? 'common' : 'thriving'; }
   function bar(v, color) { return '<span class="bar"><i style="width:' + (E.clamp(v) * 100).toFixed(0) + '%;background:' + (color || health(v * 100)) + '"></i></span>'; }
 
+  var ORGANISM_PHOTOS = {
+    chinook: ['images/organisms/chinook.webp', ''],
+    coho: ['images/organisms/coho.webp', ''],
+    steelhead: ['images/organisms/steelhead.webp', ''],
+    lamprey: ['images/organisms/lamprey.webp', ''],
+    sucker: ['images/organisms/sucker.webp', "Photo: Lost River sucker (C'waam)"],
+    redband: ['images/organisms/redband.webp', ''],
+    plants: ['images/organisms/plants.webp', 'Example: willow'],
+    insects: ['images/organisms/insects.webp', 'Example: mayfly'],
+    wildlife: ['images/organisms/wildlife.webp', 'Example: beaver'],
+    invasive: ['images/organisms/invasive.webp', 'Example: largemouth bass']
+  };
+  function organismName(key, label) {
+    var photo = ORGANISM_PHOTOS[key], description = esc(INFO[key][1]);
+    return '<div class="organism-name" tabindex="0" data-organism="' + esc(key) + '" data-tip="' + description + '" aria-description="' + description + '">' +
+      (photo ? '<img src="' + photo[0] + '" alt="' + esc(photo[1]) + '" width="48" height="36" loading="lazy" decoding="async">' : '') +
+      '<span>' + esc(label) + '</span></div>';
+  }
+
   function renderDetail(sc) {
     var n = P.byId[G.sel], old = G.view === 'start', st = old ? startSt() : G.st, x = st.nodes[n.id];
-    var s = old ? G.st.mon.est0.nodes[n.id] : sc.nodes[n.id], obs = G.st.mon.obs[n.id], src = old ? obs.first : obs, h = '';
+    var s = old ? G.st.mon.est0.nodes[n.id] : sc.nodes[n.id], obs = G.st.mon.obs[n.id], src = old ? obs.first : obs;
+    var h = '<h2>' + esc(n.name) + '</h2>';
     h += '<p class="blurb">' + esc(n.blurb) + (old ? ' <b>Showing ' + R.startYear + ', from the review done then and your first readings.</b>' : '') + '</p>';
-    h += '<div class="pillars">';
+    h += '<div class="pillars" role="group" aria-label="Reach health">';
     PILLARS.forEach(function (p) {
       var q = s[p[0]], worst = s.lost.filter(function (l) { return l.pillar === p[0] && l.lost >= 2; }).sort(function (a, b) { return b.lost - a.lost; }).slice(0, 2), sure = Math.round(q.hi) - Math.round(q.lo) < 2;
-      h += '<div class="pillar"><button class="phead" data-info="' + p[0] + '"><span class="k">' + p[1] + '</span>' + range(q) + '<b>' + (sure ? Math.round(q.v) : Math.round(q.lo) + '–' + Math.round(q.hi)) + '</b></button>';
-      h += '<p class="hold">' + (worst.length ? 'Held down by ' + worst.map(function (l) { return '<button class="link" data-info="' + l.part + '">' + l.name.toLowerCase() + '</button> <span class="pts">&minus;' + Math.round(l.lost) + '</span>' + (l.src === 'review' ? ' <span class="guess">rough guess</span>' : ''); }).join(' and ') : 'Nothing is holding this down.') + '</p></div>';
+      var status = worst.length ? 'Held down by ' + worst.map(function (l) {
+        return l.name.toLowerCase() + ' −' + Math.round(l.lost) + (l.src === 'review' ? ' (rough guess)' : '');
+      }).join(' and ') : 'Nothing is holding this down.';
+      h += '<button class="phead" data-info="' + p[0] + '" data-tip="' + esc(status) + '" aria-description="' + esc(status) + '"><span class="k">' + p[1] + '</span><b>' +
+        (sure ? Math.round(q.v) : Math.round(q.lo) + '–' + Math.round(q.hi)) + '</b>' + range(q) + '</button>';
     });
     h += '</div>';
     var GV = function (key, info, label, method, f) {
@@ -409,16 +464,16 @@
       GV('Q', 'gQ', 'Flow', 'flow', function (v) { return [Math.round(v * 100) + '%', 'of natural', E.clamp((v - 0.3) / 0.6)]; }) + '</div>';
     h += '<h3>Who lives here</h3><ul class="species">';
     n.species.forEach(function (sp) {
-      var p = src.pop[sp], acc = E.SPECIES[sp].sea && E.access(st, R, n.id) === 0, nm = '<li><button class="link" data-info="' + sp + '">' + esc(E.SPECIES[sp].name) + '</button>';
+      var p = src.pop[sp], acc = E.SPECIES[sp].sea && E.access(st, R, n.id) === 0, nm = '<li>' + organismName(sp, E.SPECIES[sp].name);
       if (acc) h += nm + bar(0) + '<span class="st">blocked by dams</span></li>';
       else if (!p) h += nm + '<span class="bar unk"></span><span class="st"><button class="link" data-measure="edna">not surveyed</button></span></li>';
       else h += nm + (p.how === 'count' ? bar(p.v / 0.85) : '<span class="bar unk"></span>') + '<span class="st">' + (p.how === 'count' ? (p.v > 0 ? popWord(p.v) : 'none caught') : p.how === 'released' ? 'released' : p.v > 0 ? 'present' : 'not detected') + (!old && G.st.t - p.t > 4 ? ', ' + ago(p.t) : '') + '</span></li>';
     });
-    h += '<li><button class="link" data-info="plants">Native plants</button>' + bar(s.parts.plants.v) + '<span class="st">' + word(s.parts.plants.v, [[0.25, 'sparse'], [0.55, 'patchy'], [0.8, 'growing in'], [9, 'established']]) + '</span></li>';
+    h += '<li>' + organismName('plants', 'Native plants') + bar(s.parts.plants.v) + '<span class="st">' + word(s.parts.plants.v, [[0.25, 'sparse'], [0.55, 'patchy'], [0.8, 'growing in'], [9, 'established']]) + '</span></li>';
     var ins = s.parts.insects;
-    h += '<li><button class="link" data-info="insects">Aquatic insects</button>' + (ins.src === 'review' ? '<span class="bar unk"></span><span class="st"><button class="link" data-measure="macro">not surveyed</button></span>' : bar(ins.v) + '<span class="st">' + word(ins.v, [[0.2, 'few'], [0.5, 'some'], [0.75, 'plenty'], [9, 'abundant']]) + '</span>') + '</li>';
-    h += '<li><button class="link" data-info="wildlife">Beaver, otter, osprey</button>' + bar(x.wild) + '<span class="st">' + word(x.wild, [[0.2, 'rare'], [0.5, 'occasional'], [0.75, 'regular'], [9, 'at home']]) + '</span></li>';
-    h += '<li class="bad"><button class="link" data-info="invasive">Non-native species</button>' + bar(x.invasive, '#b79a1e') + '<span class="st">' + word(x.invasive, [[0.12, 'few'], [0.3, 'present'], [0.55, 'widespread'], [9, 'dominant']]) + '</span></li>';
+    h += '<li>' + organismName('insects', 'Aquatic insects') + (ins.src === 'review' ? '<span class="bar unk"></span><span class="st"><button class="link" data-measure="macro">not surveyed</button></span>' : bar(ins.v) + '<span class="st">' + word(ins.v, [[0.2, 'few'], [0.5, 'some'], [0.75, 'plenty'], [9, 'abundant']]) + '</span>') + '</li>';
+    h += '<li>' + organismName('wildlife', 'Beaver, otter, osprey') + bar(x.wild) + '<span class="st">' + word(x.wild, [[0.2, 'rare'], [0.5, 'occasional'], [0.75, 'regular'], [9, 'at home']]) + '</span></li>';
+    h += '<li class="bad">' + organismName('invasive', 'Non-native species') + bar(x.invasive, '#b79a1e') + '<span class="st">' + word(x.invasive, [[0.12, 'few'], [0.3, 'present'], [0.55, 'widespread'], [9, 'dominant']]) + '</span></li>';
     h += '</ul>';
     var done = Object.keys(x.done || {}).filter(function (k) { return k !== 'remove_dam'; });
     if (!old && done.length) h += '<p class="note">Done here: ' + done.map(function (k) { return E.ACTIONS[k].label.toLowerCase() + (x.done[k] > 1 ? ' ×' + x.done[k] : ''); }).join(', ') + '.</p>';
@@ -426,9 +481,20 @@
   }
 
   /* ---------- news ---------- */
+  var lastNewsMarkup;
   function renderNews() {
-    var h = '';
-    if (G.report && (G.report.items.length || G.report.unseen || G.report.noBase)) {
+    var hasReport = G.report && (G.report.items.length || G.report.unseen || G.report.noBase);
+    var h = '<div class="events">' + (hasReport ? '<h3>Recent updates</h3>' : '');
+    if (G.news.length) {
+      h += '<ul>';
+      G.news.slice(0, 12).forEach(function (e) {
+        var tag = e.node ? 'button' : 'div';
+        h += '<li class="' + esc(e.type) + '"><' + tag + ' class="entry"' + (e.node ? ' data-node="' + esc(e.node) + '" data-look' : '') + '><time class="y" datetime="' + e.when + '">' + e.when + '</time><span class="t">' + esc(e.text) + '</span></' + tag + '></li>';
+      });
+      h += '</ul>';
+    } else h += '<p class="note">No river updates yet.</p>';
+    h += '</div>';
+    if (hasReport) {
       h += '<div class="report"><h3>What changed ' + esc(G.report.span) + '</h3><ul>';
       G.report.items.forEach(function (i) {
         var up = i.delta > 0;
@@ -440,12 +506,10 @@
       if (G.report.unseen) h += '<p class="note"><b>' + G.report.unseen + ' other ' + (G.report.unseen === 1 ? 'change' : 'changes') + '</b> happened in the basin that nobody was measuring.</p>';
       h += '</div>';
     }
-    if (G.news.length) {
-      h += '<div class="events"><h3>River news</h3><ul>';
-      G.news.slice(0, 12).forEach(function (e) { h += '<li class="' + e.type + '">' + (e.node ? '<button data-node="' + e.node + '" data-look>' : '<span>') + '<span class="y">' + e.when + '</span> ' + esc(e.text) + (e.node ? '</button>' : '</span>') + '</li>'; });
-      h += '</ul></div>';
+    if (h !== lastNewsMarkup) {
+      $('news-content').innerHTML = h;
+      lastNewsMarkup = h;
     }
-    $('news').innerHTML = h;
   }
 
   function render(snap) {
@@ -495,9 +559,35 @@
   }
 
   /* ---------- modals ---------- */
-  function modal(html) { $('modalBody').innerHTML = html; $('modal').hidden = false; var b = $('modalBody').querySelector('.btns button'); if (b) b.focus(); }
-  function closeModal() { $('modal').hidden = true; if (G.startOnClose) { G.startOnClose = false; setSpeed(1); } }
-  function showInfo(key) { var i = INFO[key]; if (i) modal('<h2>' + esc(i[0]) + '</h2><p>' + esc(i[1]) + '</p><div class="btns"><button data-close>Close</button></div>'); }
+  var inMenu = false, modalTrigger;
+  function modal(html, variant) {
+    var card = $('modalCard'), body = $('modalBody');
+    if ($('modal').hidden) modalTrigger = document.activeElement;
+    var menuHome = variant === 'menu';
+    card.classList.toggle('menu-home', menuHome);
+    card.classList.toggle('dialog-compact', variant === 'compact');
+    body.innerHTML = menuHome ? html : '<header class="dialog-header"><div class="dialog-heading">' +
+      (inMenu ? '<button class="menu-back" data-open="menu">← Back to menu</button>' : '') +
+      '</div><button class="menu-close" data-close aria-label="Close dialog">×</button></header><div class="dialog-content">' + html + '</div>';
+    var title = body.querySelector('h2');
+    if (!menuHome) {
+      body.querySelector('.dialog-heading').appendChild(title);
+      var actions = body.querySelector('.dialog-content > .btns:last-child');
+      if (actions) { actions.classList.add('dialog-actions'); body.appendChild(actions); }
+    }
+    title.id = 'modalTitle'; title.tabIndex = -1;
+    $('modal').hidden = false; card.scrollTop = 0;
+    var initialFocus = body.querySelector('[data-initial-focus]') || title;
+    initialFocus.focus({ preventScroll: true });
+  }
+  function closeModal() {
+    $('modal').hidden = true;
+    if (inMenu) { inMenu = false; $('menuBtn').focus({ preventScroll: true }); }
+    else if (modalTrigger && modalTrigger.isConnected) modalTrigger.focus({ preventScroll: true });
+    modalTrigger = null;
+    if (G.startOnClose) { G.startOnClose = false; setSpeed(1); }
+  }
+  function showInfo(key) { var i = INFO[key]; if (i) modal('<h2>' + esc(i[0]) + '</h2><p>' + esc(i[1]) + '</p><div class="btns"><button data-close>Done</button></div>', 'compact'); }
   /* The restoration guide: one lesson per tool. */
   function showLesson(id) {
     var l = L.LESSONS[id], t = TOOLS.filter(function (x) { return x.id === id; })[0], list = TOOLS.filter(function (x) { return L.LESSONS[x.id]; }), i = list.indexOf(t), next = list[(i + 1) % list.length];
@@ -506,7 +596,7 @@
     h += '<h3>Why it works</h3><ol class="steps">' + l.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>';
     h += '<dl class="lfacts"><dt>Helps</dt><dd>' + esc(l.helps) + '</dd><dt>How long</dt><dd>' + esc(l.time) + '</dd><dt>Watch out</dt><dd>' + esc(l.watch) + '</dd><dt>Where</dt><dd>' + esc(l.where) + '</dd><dt>Check it with</dt><dd>' + l.measure.map(function (m) { return M.METHODS[m].icon + ' ' + M.METHODS[m].name; }).join(', ') + ', starting before you act</dd></dl>';
     h += '<div class="real"><b>On the real Klamath</b><p>' + esc(l.real) + '</p></div>';
-    modal(h + '<div class="btns"><button data-close>Back to the river</button><button class="alt" data-learn="' + next.id + '">Next: ' + esc(next.name) + '</button></div>'); document.querySelector('#modal .card').scrollTop = 0;
+    modal(h + '<div class="btns"><button data-close>Back to the river</button><button class="alt" data-learn="' + next.id + '">Next: ' + esc(next.name) + '</button></div>');
   }
   function showIntro() {
     modal('<h2>Restore the Klamath</h2>' +
@@ -514,7 +604,7 @@
       '<p>You have ' + R.years + ' years. Bring back the river\'s <b>natural form</b>, its <b>water quality</b> and its <b>native community</b>.</p>' +
       '<ol><li><b>Pick a reach</b> on the map. Drag the river view to spin it, or look from above.</li><li><b>Monitor.</b> You can see mud, algae and trees from the bank, but not the oxygen or who swims below. Send a crew to find out. Each program has its own yearly cost, repeats by itself, and is paid from a separate monitoring budget.</li><li><b>Restore.</b> Pick a tool and press Apply. Measure first, so you can show what your work did.</li><li><b>Let time run.</b> Scores are shown as a likely range that narrows as you measure more. Each winter you get a report on what the evidence shows.</li></ol>' +
       '<p class="note">Water flows downhill: what you fix upstream reaches everything below it. And nothing is instant. Trees take years to give shade, and fish return over generations.</p>' +
-      '<div class="btns"><button data-close>Start</button></div>');
+      '<div class="btns"><button data-close>' + (G.startOnClose ? 'Start' : 'Back to the river') + '</button></div>');
   }
   function showReal() {
     modal('<h2>How real is this?</h2>' +
@@ -525,10 +615,77 @@
       '<div class="btns"><button data-close>Close</button></div>');
   }
   function showMenu() {
-    modal('<h2>simRiver</h2><div class="menu"><button data-open="intro">How to play</button><button data-learn="remove_dam">Restoration guide</button><button data-open="real">How real is this?</button><button data-open="summary">Progress so far</button><button data-open="new">Start a new game</button></div><div class="btns"><button class="alt" data-close>Close</button></div>');
+    inMenu = true;
+    var logo = $('top').querySelector('.brand img').getAttribute('src');
+    modal('<header class="menu-brand"><h2><img src="' + esc(logo) + '" alt="RiverWoven" width="160" height="48"></h2>' +
+      '<button class="menu-close" data-close aria-label="Close menu">×</button></header>' +
+      '<nav class="menu" aria-label="Game menu"><button data-open="summary">Progress so far</button>' +
+      '<button data-open="intro">How to play</button><button data-learn="remove_dam">Restoration guide</button>' +
+      '<button data-open="real">How real is this?</button></nav>' +
+      '<div class="menu-footer"><button data-open="new">Start a new game</button></div>', 'menu');
   }
   function showNewConfirm() {
-    modal('<h2>Start a new game?</h2><p>Your current river will be lost.</p><div class="btns"><button data-open="newyes">Start over</button><button class="alt" data-close>Keep playing</button></div>');
+    modal('<h2>Start a new game?</h2><p class="dialog-notice">Starting over replaces your current save and clears your progress on this river.</p>' +
+      '<div class="btns"><button class="alt" data-close data-initial-focus>Keep playing</button><button data-open="newyes">Start new game</button></div>', 'compact');
+  }
+  var releasesUrl = 'https://github.com/stephenhsklarew/simriver/releases';
+  var releasesApi = 'https://api.github.com/repos/stephenhsklarew/simriver/releases?per_page=100';
+  var releaseRequest, latestRelease;
+  function fetchReleasePage(page, releases) {
+    return fetch(releasesApi + '&page=' + page).then(function (response) {
+      if (!response.ok) throw new Error('Could not load GitHub releases.');
+      return response.json();
+    }).then(function (items) {
+      items.forEach(function (release) {
+        if (!release.draft && release.tag_name && release.published_at) releases.push(release);
+      });
+      if (items.length === 100) return fetchReleasePage(page + 1, releases);
+      return releases.sort(function (first, second) { return Date.parse(second.published_at) - Date.parse(first.published_at); });
+    });
+  }
+  function setReleaseBadge(version, description) {
+    var button = $('releaseBtn');
+    button.textContent = version;
+    button.setAttribute('aria-label', 'Release notes. ' + description + ' ' + version);
+  }
+  function loadReleases() {
+    if (!releaseRequest) {
+      releaseRequest = fetchReleasePage(1, []).then(function (releases) {
+        if (releases.length) {
+          latestRelease = releases[0];
+          setReleaseBadge(latestRelease.tag_name, 'Latest GitHub release');
+        }
+        return releases;
+      }).catch(function (error) { releaseRequest = null; throw error; });
+    }
+    return releaseRequest;
+  }
+  function initReleaseBadge() {
+    var localVersion = $('releaseBtn').dataset.localVersion;
+    if (localVersion) setReleaseBadge(localVersion, 'Local build');
+    else fetch('package.json').then(function (response) {
+      if (response.ok) return response.json();
+    }).then(function (app) {
+      if (!latestRelease && app && app.version) setReleaseBadge('v' + app.version, 'Local build');
+    }).catch(function () {});
+    loadReleases().catch(function () {});
+  }
+  function showReleaseNotes() {
+    modal('<h2>Release notes</h2><div id="releaseNotes"><p role="status">Loading GitHub releases…</p></div>' +
+      '<div class="btns"><a class="link" href="' + releasesUrl + '" target="_blank" rel="noopener noreferrer">View on GitHub</a><button data-close>Done</button></div>');
+    modalTrigger = $('releaseBtn');
+    var notes = $('releaseNotes');
+    loadReleases().then(function (releases) {
+      if (!notes.isConnected) return;
+      notes.innerHTML = releases.length ? releases.map(function (release) {
+        var tag = esc(release.tag_name), title = release.name && release.name !== release.tag_name ? tag + ' · ' + esc(release.name) : tag;
+        var date = new Date(release.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+        return '<article class="release-entry"><h3>' + title + '</h3><time datetime="' + esc(release.published_at) + '">' + date + '</time>' +
+          '<p class="release-copy">' + esc((release.body || '').trim() || 'No notes were provided for this release.') + '</p></article>';
+      }).join('') : '<p role="status">No GitHub releases have been published yet.</p>';
+    }).catch(function () {
+      if (notes.isConnected) notes.innerHTML = '<p role="status">Couldn’t load the release notes. Try again or view them on GitHub.</p>';
+    });
   }
   /* ---------- the game-over splash ---------- */
   var PLANS = 500, MAX_MS = 25000, searching = 0;
@@ -545,7 +702,7 @@
     h += '<div class="btns"><button class="big" data-open="newyes">Start a new game</button><button class="alt" data-splashclose>Look at the river</button></div>';
     h += '<div id="splashPlan"></div>';
     h += '<p class="fine">Your game had ' + kinds.wet + ' wet, ' + kinds.normal + ' average, ' + kinds.dry + ' dry and ' + kinds.drought + ' drought years. Left alone, the river would have ended at ' + Math.round(c.nothing) + '. These are the true scores, from a survey of every reach.</p>';
-    $('splashBody').innerHTML = h; $('modal').hidden = true; $('splash').hidden = false; document.body.classList.add('covered'); $('splash').scrollTop = 0; $('splashBody').querySelector('.big').focus({ preventScroll: true });
+    $('splashBody').innerHTML = h; inMenu = false; $('modal').hidden = true; $('splash').hidden = false; document.body.classList.add('covered'); $('splash').scrollTop = 0; $('splashBody').querySelector('.big').focus({ preventScroll: true });
     splashRows(me, null);
     if (st.best) return splashBest(me, st.best, c.nothing);
     $('bestBox').innerHTML = '<span>Best plan found</span><b class="wait">…</b><small id="tries">Generating the optimal plan…</small><i class="prog"><i id="triesBar"></i></i>';
@@ -645,11 +802,13 @@
     if (t.dataset.close !== undefined) return closeModal();
     if (t.dataset.open) {
       var o = t.dataset.open;
+      if (o === 'menu') return showMenu();
+      if (o === 'releases') return showReleaseNotes();
       if (o === 'intro') return showIntro();
       if (o === 'real') return showReal();
       if (o === 'summary') return showSummary();
       if (o === 'new') return showNewConfirm();
-      if (o === 'newyes') { searching++; $('modal').hidden = true; closeSplash(); newGame(); G.startOnClose = true; return showIntro(); }
+      if (o === 'newyes') { searching++; inMenu = false; $('modal').hidden = true; closeSplash(); newGame(); G.startOnClose = true; return showIntro(); }
     }
     if (t.dataset.info) return showInfo(t.dataset.info);
     if (t.dataset.speed) return setSpeed(+t.dataset.speed);
@@ -663,7 +822,7 @@
     if (t.dataset.splashclose !== undefined) return closeSplash();
     if (t.dataset.fieldskip !== undefined) return field.skip();
     if (t.dataset.fieldclose !== undefined) return closeField();
-    if (t.dataset.tool && t.getAttribute('aria-disabled')) { if (!window.matchMedia('(hover: hover)').matches) toast(t.dataset.tip, 'warn'); return; }
+    if (t.dataset.tool && t.getAttribute('aria-disabled')) { if (!window.matchMedia('(hover: hover)').matches) toast(t.dataset.blockedReason, 'warn'); return; }
     if (t.dataset.tool) { G.tool = G.tool === t.dataset.tool ? 'inspect' : t.dataset.tool; return render(); }
     if (t.dataset.view) { G.view = t.dataset.view; return render(true); }
     if (t.dataset.act) { closeModal(); return doAct(t.dataset.act, t.dataset.dam, t.dataset.timing); }
@@ -674,22 +833,51 @@
     }
   });
   document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Tab' && !$('modal').hidden) {
+      var controls = $('modalCard').querySelectorAll('button:not(:disabled), a[href]');
+      var current = Array.prototype.indexOf.call(controls, document.activeElement);
+      if (controls.length && (current === -1 || current === (ev.shiftKey ? 0 : controls.length - 1))) {
+        ev.preventDefault(); controls[ev.shiftKey ? controls.length - 1 : 0].focus();
+      }
+    }
+    if (ev.key === 'Escape' && !$('tip').hidden) { $('tip').hidden = true; return; }
     if (ev.key === 'Escape') { if (!$('splash').hidden) closeSplash(); else if (!$('modal').hidden) closeModal(); else if (!$('field').hidden) closeField(); else if (G.tool !== 'inspect') { G.tool = 'inspect'; render(); } }
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('g.node')) { ev.preventDefault(); ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); return; }
     if (ev.key === ' ' && $('modal').hidden && (ev.target === document.body || ev.target.id === 'scene' || (ev.target.closest && ev.target.closest('#timebar')))) { ev.preventDefault(); setSpeed(G.speed ? 0 : (G.lastSpeed || 1)); }
     if ($('modal').hidden && ['1', '2', '3'].indexOf(ev.key) >= 0 && ev.target === document.body) setSpeed(+ev.key);
   });
 
-  // tooltips for tools that cannot be used here
+  var budgetTip = 'Projects: you start with ' + money(R.startBudget) + ' and receive ' + money(R.annualBudget) + ' every winter. What you do not spend carries over, so you can save for a dam.\n\nMonitoring: ' + small(M.yearly(R)) + ' a year, kept separate. Running programs are paid from it each winter, and whatever is left at the end of the year is lost.';
+  $('budgetBox').dataset.tip = budgetTip;
+  $('budgetBox').setAttribute('aria-description', budgetTip);
   function tipFor(el) {
     var t = el && el.closest && el.closest('[data-tip]'), b = $('tip'); if (!t) { b.hidden = true; return; }
-    b.textContent = t.dataset.tip; b.hidden = false; var r = t.getBoundingClientRect(), w = b.offsetWidth;
-    b.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px'; b.style.top = (r.top - b.offsetHeight - 8) + 'px';
+    b.textContent = t.dataset.tip;
+    var photo = ORGANISM_PHOTOS[t.dataset.organism];
+    if (photo) {
+      var image = document.createElement('img');
+      image.src = photo[0];
+      image.alt = photo[1] || t.textContent.trim();
+      b.prepend(image);
+    }
+    b.hidden = false;
+    var r = t.getBoundingClientRect(), w = b.offsetWidth, height = b.offsetHeight;
+    var above = r.top - height - 8, below = r.bottom + 8;
+    var top = above >= 6 || (below + height > window.innerHeight - 6 && r.top > window.innerHeight - r.bottom) ? above : below;
+    b.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px';
+    b.style.top = Math.max(6, Math.min(window.innerHeight - height - 6, top)) + 'px';
+  }
+  function hideTipOnLeave(ev) {
+    var trigger = ev.target.closest && ev.target.closest('[data-tip]');
+    if (trigger && !trigger.contains(ev.relatedTarget)) $('tip').hidden = true;
   }
   document.addEventListener('mouseover', function (e) { tipFor(e.target); });
+  document.addEventListener('mouseout', hideTipOnLeave);
   document.addEventListener('focusin', function (e) { tipFor(e.target); });
+  document.addEventListener('focusout', hideTipOnLeave);
   document.addEventListener('scroll', function () { $('tip').hidden = true; }, true);
 
+  initReleaseBadge();
   buildMap();
   if (load()) { G.yearSnap = E.snapshot(G.st, R); render(true); if (G.st.over) showSplash(); } else { newGame(); G.startOnClose = true; showIntro(); }
   requestAnimationFrame(loop);

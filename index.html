@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>simRiver: restore the Klamath</title>
-<meta property="og:title" content="simRiver: Klamath River">
+<title>RiverWoven</title>
+<meta property="og:title" content="RiverWoven: Klamath River">
 <meta property="og:description" content="Bring the Klamath River back to life. A river restoration simulation.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://stephenhsklarew.github.io/simriver/preview.png">
@@ -13,26 +13,37 @@
 <meta name="theme-color" content="#1c4f4a">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header id="top">
   <div class="brand">
-    <h1>simRiver</h1>
-    <span class="river">Klamath River</span>
+    <h1><img src="riverwoven-logo.svg" alt="RiverWoven" width="150" height="45"></h1>
+    <div class="brand-meta"><span class="river">Klamath River</span><button id="releaseBtn" data-open="releases" aria-haspopup="dialog" aria-label="Release notes">Version</button></div>
   </div>
-  <div class="clock">
-    <span id="when"></span>
-    <span id="yeartype"></span>
-    <span class="seasontrack"><i id="seasonbar"></i></span>
+  <div class="time-controls">
+    <div class="clock">
+      <span id="when"></span>
+      <span id="yeartype"></span>
+      <span class="seasontrack"><i id="seasonbar"></i></span>
+    </div>
+    <nav id="timebar" aria-label="Time">
+      <button data-speed="0" aria-label="Pause" title="Pause (space)">❚❚</button>
+      <button data-speed="1" aria-label="Play" title="Play (1)">▶</button>
+      <button data-speed="2" aria-label="Fast" title="Fast (2)">▶▶</button>
+      <button data-speed="3" aria-label="Fastest" title="Fastest (3)">▶▶▶</button>
+    </nav>
   </div>
-  <button class="stat" id="budgetBtn" data-info="budget"><span class="k">Projects</span><b id="budget"></b><span class="k">Monitoring</span><b id="monbudget"></b></button>
-  <div id="scores" aria-label="River health"></div>
-  <button id="menuBtn" class="ghost" aria-label="Menu">Menu</button>
+  <button id="menuBtn" class="ghost" aria-haspopup="dialog">Menu</button>
 </header>
 
 <main>
   <section id="stage" aria-label="River view">
+    <div class="river-overview">
+      <div id="scores" role="group" aria-label="River health"></div>
+      <div id="budgetBox" role="group" aria-label="Budgets" tabindex="0"></div>
+    </div>
     <div id="scenebox">
       <canvas id="scene" aria-label="Animated view of the selected reach"></canvas>
       <div class="scenetitle"><h2 id="reachName"></h2><p id="reachCap"></p></div>
@@ -49,6 +60,10 @@
     <div class="seg" id="modes" role="tablist"><button role="tab" data-mode="restore">Restore</button><button role="tab" data-mode="monitor">Monitor</button></div>
     <div id="tools" role="toolbar" aria-label="Tools"></div>
     <div id="toolhint"></div>
+    <section id="news" aria-labelledby="news-title">
+      <h2 id="news-title">River News</h2>
+      <div id="news-content" aria-live="polite"></div>
+    </section>
   </section>
   <section id="side">
     <div id="mapbox"><svg id="map" viewBox="0 -12 1080 712" role="group" aria-label="Map of the Klamath basin"></svg>
@@ -57,15 +72,7 @@
     <div id="chips" role="list" aria-label="Reaches, upstream to downstream"></div>
     <div id="detail" aria-label="Selected reach"></div>
   </section>
-  <section id="news" aria-live="polite"></section>
 </main>
-
-<nav id="timebar" aria-label="Time">
-  <button data-speed="0" aria-label="Pause" title="Pause (space)">❚❚</button>
-  <button data-speed="1" aria-label="Play" title="Play (1)">▶</button>
-  <button data-speed="2" aria-label="Fast" title="Fast (2)">▶▶</button>
-  <button data-speed="3" aria-label="Fastest" title="Fastest (3)">▶▶▶</button>
-</nav>
 
 <div id="splash" role="dialog" aria-modal="true" aria-label="Game over" hidden>
   <svg class="waves" viewBox="0 0 1200 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 90 Q150 50 300 90 T600 90 T900 90 T1200 90 T1500 90 V300 H0Z"/><path d="M0 150 Q150 115 300 150 T600 150 T900 150 T1200 150 T1500 150 V300 H0Z"/><path d="M0 215 Q150 185 300 215 T600 215 T900 215 T1200 215 T1500 215 V300 H0Z"/></svg>
@@ -73,7 +80,7 @@
   <div id="splashBody"></div>
 </div>
 <div id="tip" role="tooltip" hidden></div>
-<div id="modal" hidden><div class="scrim" data-close></div><div class="card" role="dialog" aria-modal="true"><div id="modalBody"></div></div></div>
+<div id="modal" hidden><div class="scrim" data-close></div><div id="modalCard" class="card" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div id="modalBody"></div></div></div>
 <p class="foot">Numbers are illustrative: directions and delays follow the real Klamath, sizes are approximate. <button class="link" data-open="real">How real is this?</button></p>
 
 <script src="js/engine.js"></script>
