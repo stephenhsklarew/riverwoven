@@ -285,16 +285,153 @@
       return [x, lerp(top, Math.min(top, bot), band), lv];
     }
 
-    var birdM = new T.MeshBasicMaterial({ color: 0x33363a, side: T.DoubleSide }), wingG = new T.BufferGeometry();
-    wingG.setAttribute('position', new T.Float32BufferAttribute([0, 0, -0.5, 1, 0, 0, 0, 0, 0.5], 3));
-    function makeBird(s, light) {
-      var g = new T.Group(), l = new T.Mesh(wingG, birdM), r = new T.Mesh(wingG, birdM); r.scale.x = -1; g.add(l, r);
-      var b = new T.Mesh(bodyG, light ? new T.MeshBasicMaterial({ color: 0xf1ede4 }) : birdM); b.scale.set(0.16, 0.14, 0.5); g.add(b);
-      g.scale.setScalar(s); return { m: g, l: l, r: r };
+    function featherGeometry(outline, depth) {
+      var geometry = new T.ExtrudeGeometry(outline, { depth: depth, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 1, curveSegments: 4 });
+      return geometry.rotateX(Math.PI / 2).translate(0, depth / 2, 0);
     }
-    function flap(b, a) { b.l.rotation.z = a; b.r.rotation.z = -a; }
+    var shoulderShape = new T.Shape();
+    shoulderShape.moveTo(0, 0.16);
+    shoulderShape.quadraticCurveTo(0.32, 0.27, 0.62, 0.09);
+    shoulderShape.quadraticCurveTo(0.71, -0.04, 0.62, -0.23);
+    shoulderShape.quadraticCurveTo(0.52, -0.27, 0.42, -0.24);
+    shoulderShape.quadraticCurveTo(0.35, -0.32, 0.23, -0.28);
+    shoulderShape.quadraticCurveTo(0.15, -0.34, 0, -0.23);
+    var tipShape = new T.Shape();
+    tipShape.moveTo(-0.06, 0.09);
+    tipShape.quadraticCurveTo(0.37, 0.17, 0.66, 0.015);
+    tipShape.quadraticCurveTo(0.76, -0.06, 0.48, -0.05);
+    tipShape.quadraticCurveTo(0.79, -0.17, 0.45, -0.13);
+    tipShape.quadraticCurveTo(0.68, -0.29, 0.35, -0.21);
+    tipShape.quadraticCurveTo(0.50, -0.35, 0.24, -0.26);
+    tipShape.quadraticCurveTo(0.26, -0.33, -0.06, -0.23);
+    var fanShape = new T.Shape();
+    fanShape.moveTo(-0.08, 0.05);
+    fanShape.lineTo(-0.22, -0.34);
+    fanShape.quadraticCurveTo(0, -0.49, 0.22, -0.34);
+    fanShape.lineTo(0.08, 0.05);
+    var shoulderGeo = featherGeometry(shoulderShape, 0.055), tipGeo = featherGeometry(tipShape, 0.028), fanGeo = featherGeometry(fanShape, 0.025);
+    var beakGeo = new T.ConeGeometry(1, 1, 6);
+    function plumage(color) { return new T.MeshPhongMaterial({ color: color, shininess: 6 }); }
+    var birdDark = plumage(0x343230), ospreyBack = plumage(0x594434), ospreyPale = plumage(0xf0e8d8), flockBack = plumage(0x4e5559), flockPale = plumage(0x8b8276);
+    function birdPart(parent, geometry, material, scale, position) {
+      var part = new T.Mesh(geometry, material);
+      part.scale.fromArray(scale); part.position.fromArray(position); parent.add(part);
+      return part;
+    }
+    function makeBird(size, isOsprey) {
+      var root = new T.Group(), back = isOsprey ? ospreyBack : flockBack, pale = isOsprey ? ospreyPale : flockPale;
+      birdPart(root, bodyG, pale, [0.15, 0.14, 0.37], [0, -0.03, -0.04]);
+      birdPart(root, bodyG, back, [0.152, 0.10, 0.32], [0, 0.06, -0.08]);
+      birdPart(root, bodyG, isOsprey ? pale : back, [0.105, 0.11, 0.15], [0, 0.045, 0.27]);
+      var beak = birdPart(root, beakGeo, birdDark, [0.043, 0.12, 0.05], [0, 0.035, 0.43]);
+      beak.rotation.x = Math.PI / 2 + (isOsprey ? 0.2 : 0);
+      var tail = new T.Group(); tail.position.z = -0.33; root.add(tail);
+      birdPart(tail, fanGeo, back, [1, 1, isOsprey ? 1 : 0.75], [0, 0, 0]);
+      var wings = [-1, 1].map(function (side) {
+        var mirror = new T.Group(), shoulder = new T.Group(), wrist = new T.Group();
+        mirror.position.x = side * 0.12; mirror.scale.set(side * (isOsprey ? 1 : 0.87), 1, isOsprey ? 1 : 0.8);
+        root.add(mirror); mirror.add(shoulder); shoulder.add(wrist);
+        wrist.position.set(0.60, 0, 0.01);
+        birdPart(shoulder, shoulderGeo, back, [1, 1, 1], [0, 0, 0]);
+        birdPart(wrist, tipGeo, birdDark, [1, 1, 1], [0, 0, 0]);
+        if (isOsprey) birdPart(root, bodyG, birdDark, [0.025, 0.035, 0.11], [side * 0.088, 0.075, 0.25]);
+        return { shoulder: shoulder, wrist: wrist };
+      });
+      root.scale.setScalar(size);
+      return { m: root, wings: wings, tail: tail };
+    }
+    function birdPose(bird, lift, flex, sweep, tailPitch) {
+      bird.wings.forEach(function (wing) {
+        wing.shoulder.rotation.z = lift;
+        wing.wrist.rotation.set(0, sweep, flex, 'ZYX');
+      });
+      bird.tail.rotation.x = tailPitch;
+    }
+    function wingbeat(bird, phase, effort) {
+      var stroke = Math.sin(phase);
+      birdPose(bird, 0.11 + effort * stroke * 0.75, -0.09 + effort * Math.sin(phase - 0.8) * 0.55,
+        0.12 + effort * (1 - stroke) * 0.16, 0.08 + effort * Math.cos(phase - 0.5) * 0.14);
+    }
+    function birdHeading(bird, across, rise, along, bank) {
+      bird.m.rotation.set(-Math.atan2(rise, Math.hypot(across, along)), Math.atan2(across, along), bank, 'YXZ');
+    }
+    function orbitPoint(angle, position) {
+      return position.set(Math.cos(angle) * 22, 27 + Math.sin(angle * 2) * 2, Math.sin(angle) * 16);
+    }
+    function orbitTangent(angle, direction) {
+      return direction.set(-Math.sin(angle) * 22, Math.cos(angle * 2) * 4, Math.cos(angle) * 16);
+    }
     var osprey = makeBird(3.4, true); osprey.mode = 'off'; osprey.m.visible = false; scene.add(osprey.m);
+    var ospreyHeading = new T.Vector3();
     var flock = [], nextFlock = 5;
+    function updateOsprey(dt, prey) {
+      var bird = osprey, position = bird.m.position, want = v.wild > 0.32 && prey.length >= 2;
+      if (bird.mode === 'off') {
+        if (!want) return;
+        bird.mode = 'circle'; bird.a = rr(0, TAU); bird.t = rr(6, 13); bird.m.visible = true;
+      }
+      if (bird.mode === 'circle') {
+        if (!want) { bird.mode = 'off'; bird.m.visible = false; return; }
+        bird.a += dt * 0.5;
+        orbitPoint(bird.a, position);
+        orbitTangent(bird.a, ospreyHeading);
+        birdHeading(bird, ospreyHeading.x, ospreyHeading.y, ospreyHeading.z, 0.32);
+        wingbeat(bird, t * 9, clamp((Math.sin(t * 1.4) - 0.4) * 0.5, 0, 0.3));
+        bird.t -= dt;
+        if (bird.t < 0) { bird.target = prey[(Math.random() * prey.length) | 0]; bird.mode = 'dive'; bird.p = 0; bird.from = position.clone(); }
+        return;
+      }
+      if (bird.mode === 'dive') {
+        var target = bird.target.m.position, surface = levelAt(target.z);
+        var dive = bird.p = Math.min(1, bird.p + dt * 1.1), tuck = clamp(dive * 4, 0, 1);
+        var across = target.x - bird.from.x, along = target.z - bird.from.z, drop = surface + 0.45 - bird.from.y;
+        position.set(bird.from.x + across * dive, bird.from.y + drop * dive * dive, bird.from.z + along * dive);
+        birdHeading(bird, across, drop * 2 * dive, along, 0.32 * (1 - tuck));
+        birdPose(bird, lerp(0.11, 0.95, tuck), lerp(-0.09, -0.60, tuck), lerp(0.12, 0.92, tuck), -0.1 * tuck);
+        if (dive < 1) return;
+        for (var index = 0; index < 16 && sprayP.length < 250; index++) {
+          sprayP.push({ x: position.x, y: surface, z: position.z, vx: rr(-5, 5), vy: rr(5, 14), vz: rr(-5, 5), life: rr(0.4, 0.9) });
+        }
+        if (Math.random() < 0.7) bird.target.gone = true;
+        bird.a = Math.atan2(position.z / 16, position.x / 22) + 0.75;
+        var returnPoint = orbitPoint(bird.a, new T.Vector3());
+        var liftOff = position.clone().addScaledVector(ospreyHeading.set(across, 0, along).normalize(), 6);
+        liftOff.y += 10;
+        var join = returnPoint.clone().addScaledVector(orbitTangent(bird.a, ospreyHeading).normalize(), -8);
+        bird.path = new T.CubicBezierCurve3(position.clone(), liftOff, join, returnPoint);
+        bird.mode = 'rise'; bird.p = 0;
+        return;
+      }
+      var rise = bird.p = Math.min(1, bird.p + dt * 0.52);
+      bird.path.getPoint(rise, position);
+      bird.path.getTangent(rise, ospreyHeading);
+      birdHeading(bird, ospreyHeading.x, ospreyHeading.y, ospreyHeading.z, rise * 0.32);
+      wingbeat(bird, rise * 26 + Math.PI / 2, clamp((1 - rise) * 2.6, 0, 1));
+      if (rise >= 1) { bird.mode = 'circle'; bird.t = rr(8, 16); }
+    }
+    function updateFlock(dt) {
+      nextFlock -= dt;
+      if (nextFlock < 0 && (v.riparian > 0.35 || v.insects > 0.35)) {
+        nextFlock = rr(7, 16) / (0.5 + v.insects);
+        var count = 2 + Math.floor(Math.random() * (2 + v.insects * 7));
+        var direction = Math.random() < 0.5 ? 1 : -1, altitude = rr(14, 24), lane = rr(-20, 20);
+        for (var index = 0; index < count; index++) {
+          var bird = makeBird(rr(1.35, 1.65), false);
+          bird.dir = direction; bird.speed = rr(13, 16); bird.altitude = altitude + rr(-2, 2); bird.lane = lane + rr(-6, 6);
+          bird.phase = rr(0, TAU); bird.rate = rr(16, 24);
+          bird.m.position.x = -direction * (70 + index * rr(2, 4));
+          scene.add(bird.m); flock.push(bird);
+        }
+      }
+      flock = flock.filter(function (bird) {
+        var position = bird.m.position, across = bird.dir * bird.speed, drift = t * 0.8 + bird.phase;
+        position.set(position.x + across * dt, bird.altitude + Math.sin(drift) * 0.8, bird.lane + Math.sin(drift * 1.3) * 1.5);
+        if (Math.abs(position.x) >= 95) { scene.remove(bird.m); return false; }
+        birdHeading(bird, across, Math.cos(drift) * 0.64, Math.cos(drift * 1.3) * 1.56, Math.sin(drift * 1.3) * 0.15);
+        wingbeat(bird, t * bird.rate + bird.phase, clamp(0.6 + Math.cos(t * 2.2 + bird.phase) * 0.7, 0, 1));
+        return true;
+      });
+    }
     var lodge = new T.Mesh(new T.ConeGeometry(3.4, 2.6, 7), new T.MeshPhongMaterial({ color: 0x6e5238, flatShading: true })); scene.add(lodge);
     var beaver = new T.Mesh(bodyG, new T.MeshPhongMaterial({ color: 0x5a422c })); beaver.scale.set(0.7, 0.45, 1.5); scene.add(beaver); var bv = { on: 0, z: 0, dir: 1 };
     var heron = new T.Group(), heronOn = 0;
@@ -434,16 +571,9 @@
       if (!v.slack && Math.random() < dt * 0.14) { var sal = fish.filter(function (f) { return f.k === 'salmon' && !f.dead && f.jump === undefined; }); if (sal.length >= 2) sal[(Math.random() * sal.length) | 0].jump = 0; }
       fish = fish.filter(function (f) { if (!f.gone) return true; fishRoot.remove(f.m); return false; });
 
-      // osprey circles, then dives
-      var prey = fish.filter(function (f) { return !f.dead && (f.k === 'salmon' || f.k === 'trout' || f.k === 'perch'); }), want = v.wild > 0.32 && prey.length >= 2, o = osprey, op = o.m.position;
-      if (o.mode === 'off') { if (want) { o.mode = 'circle'; o.a = 0; o.t = rr(6, 13); o.m.visible = true; } }
-      else if (o.mode === 'circle') { o.a += dt * 0.5; op.set(Math.cos(o.a) * 22, 27 + Math.sin(o.a * 2) * 2, Math.sin(o.a) * 16); o.m.rotation.set(0, -o.a + Math.PI, -0.35); flap(o, Math.sin(t * 3) * 0.25 + 0.1); o.t -= dt; if (!want) { o.mode = 'off'; o.m.visible = false; } else if (o.t < 0 && prey.length) { o.target = prey[(Math.random() * prey.length) | 0]; o.mode = 'dive'; o.p = 0; o.from = op.clone(); } }
-      else if (o.mode === 'dive') { o.p += dt * 1.1; var tp = o.target.m.position, q = clamp(o.p, 0, 1); op.set(lerp(o.from.x, tp.x, q), lerp(o.from.y, levelAt(tp.z), q * q), lerp(o.from.z, tp.z, q)); flap(o, 0.9); o.m.lookAt(tp.x, levelAt(tp.z), tp.z); if (q >= 1) { for (i = 0; i < 16; i++) if (sprayP.length < 250) sprayP.push({ x: op.x, y: op.y, z: op.z, vx: rr(-5, 5), vy: rr(5, 14), vz: rr(-5, 5), life: rr(0.4, 0.9) }); if (Math.random() < 0.7) o.target.gone = true; o.mode = 'rise'; } }
-      else if (o.mode === 'rise') { op.y += 11 * dt; op.x += 9 * dt; o.m.rotation.set(0, -Math.PI / 2, 0); flap(o, Math.sin(t * 9) * 0.7); if (op.y > 27) { o.mode = 'circle'; o.a = Math.atan2(op.z / 16, op.x / 22); o.t = rr(8, 16); } }
-      nextFlock -= dt;
-      if (nextFlock < 0 && (v.riparian > 0.35 || v.insects > 0.35)) { nextFlock = rr(7, 16) / (0.5 + v.insects); var n = 2 + ((Math.random() * (2 + v.insects * 7)) | 0), dir = Math.random() < 0.5 ? 1 : -1, by = rr(14, 24), bz = rr(-20, 20); for (i = 0; i < n; i++) { var b = makeBird(1.6); b.m.position.set(-dir * (70 + i * rr(2, 4)), by + rr(-2, 2), bz + rr(-6, 6)); b.dir = dir; b.ph = rr(0, TAU); b.m.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2; scene.add(b.m); flock.push(b); } }
-      flock.forEach(function (b) { b.m.position.x += b.dir * 15 * dt; b.m.position.y += Math.sin(t * 2 + b.ph) * dt; flap(b, Math.sin(t * 14 + b.ph) * 0.8); });
-      flock = flock.filter(function (b) { if (Math.abs(b.m.position.x) < 95) return true; scene.remove(b.m); return false; });
+      var prey = fish.filter(function (f) { return !f.dead && (f.k === 'salmon' || f.k === 'trout' || f.k === 'perch'); });
+      updateOsprey(dt, prey);
+      updateFlock(dt);
 
       // beaver, lodge, heron
       var w = wetDown, wetness = v.lake ? (v.marsh || 0) : (v.flood || 0);
