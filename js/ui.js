@@ -355,7 +355,7 @@
   }
   function file(res, quiet) { // put a result in the news
     var m = M.METHODS[res.method], text = m.name + ' in ' + res.nodeName + ': ' + res.headline + '.';
-    G.news.unshift({ type: 'mon', node: res.node, when: res.year, text: text, watch: res.id });
+    G.news.unshift({ type: 'mon', method: res.method, node: res.node, when: res.year, text: text, watch: res.id });
     res.found.forEach(function (sp) { if (!E.SPECIES[sp]) return; var above = E.SPECIES[sp].sea && G.st.blocked[res.node]; var s = 'First ' + E.SPECIES[sp].name + ' found in ' + res.nodeName + (above ? ', above where a dam stood!' : '.'); G.news.unshift({ type: 'return', node: res.node, when: res.year, text: s }); if (above) toast(s, 'return', res.node); });
     if (!quiet) toast(m.icon + ' ' + text, 'mon', res.node);
   }
@@ -422,7 +422,7 @@
     if (type === 'remove_dam') label = 'Removal of ' + n.dams.filter(function (d) { return d.id === dam; })[0].name + ' ordered' + (timing === 'now' ? ', starting now' : ' for next winter');
     if (type === 'hatchery') M.noteRelease(G.st, R, G.sel);
     var text = label + (type === 'remove_dam' ? '.' : ' in ' + n.name + '.');
-    G.news.unshift({ type: 'act', node: G.sel, when: W.year, text: text });
+    G.news.unshift({ type: 'act', action: type, node: G.sel, when: W.year, text: text });
     toast(text + '  −' + money(r.cost), 'act');
     scene.event('act');
     save(); render();
@@ -502,30 +502,106 @@
 
   /* ---------- news ---------- */
   var lastNewsMarkup;
-  function renderNews() {
-    var hasReport = G.report && (G.report.items.length || G.report.unseen || G.report.noBase);
-    var h = '<div class="events">' + (hasReport ? '<h3>Recent updates</h3>' : '');
-    if (G.news.length) {
-      h += '<ul>';
-      G.news.slice(0, 12).forEach(function (e) {
-        var tag = e.node ? 'button' : 'div';
-        h += '<li class="' + esc(e.type) + '"><' + tag + ' class="entry"' + (e.node ? ' data-node="' + esc(e.node) + '" data-look' : '') + '><time class="y" datetime="' + e.when + '">' + e.when + '</time><span class="t">' + esc(e.text) + '</span></' + tag + '></li>';
-      });
-      h += '</ul>';
-    } else h += '<p class="note">No river updates yet.</p>';
-    h += '</div>';
-    if (hasReport) {
-      h += '<div class="report"><h3>What changed ' + esc(G.report.span) + '</h3><ul>';
-      G.report.items.forEach(function (i) {
-        var up = i.delta > 0;
-        h += '<li class="' + (up ? 'up' : 'down') + '"><button data-node="' + i.node + '" data-look><span class="d">' + (up ? '+' : '&minus;') + Math.abs(Math.round(i.delta)) + '</span><span class="t"><b>' + esc(i.nodeName) + '</b> ' + i.pillarName.toLowerCase() + ', ' + i.partName.toLowerCase() + '. ' + esc(i.reason) + (i.compared ? ' <em>Compared with untouched ' + esc(i.compared) + '.</em>' : '') + ' <span class="ev ' + (i.unsure ? 'unsure' : i.evidence) + '">' + (i.unsure ? 'cause unclear' : i.evidence === 'seen' ? 'seen from the bank' : 'measured') + '</span></span></button></li>';
-      });
-      h += '</ul>';
-      if (!G.report.items.length) h += '<p class="note">Nothing you could see or had measured changed much.</p>';
-      if (G.report.noBase) h += '<p class="note">' + G.report.noBase + ' more ' + (G.report.noBase === 1 ? 'reading has' : 'readings have') + ' no earlier one to compare with. Next year you will be able to say.</p>';
-      if (G.report.unseen) h += '<p class="note"><b>' + G.report.unseen + ' other ' + (G.report.unseen === 1 ? 'change' : 'changes') + '</b> happened in the basin that nobody was measuring.</p>';
-      h += '</div>';
+  var NEWS_ART = {
+    win: { rank: 90, file: 'images/news/recovery.webp', title: 'River recovery', alt: 'A flowing river with planted banks and returning fish' },
+    dam: { rank: 80, file: 'images/news/dam-removal.webp', title: 'Dam removal', alt: 'Sediment and debris in the river as a dam comes out' },
+    fishkill: { rank: 70, file: 'images/news/fishkill.webp', title: 'Fish kill', alt: 'Fish in a shallow river under a hot summer sky' },
+    bloom: { rank: 60, file: 'images/news/bloom.webp', title: 'Algae bloom', alt: 'Green algae in the still water of a lake' },
+    return: { rank: 50, file: 'images/news/fish-return.webp', title: 'Native fish return', alt: 'A close-up of fish swimming upstream and jumping out of the water' },
+    good: { rank: 40, file: 'images/news/clear-lake.webp', title: 'Summer without an algae bloom', alt: 'A calm lake with clear water and marsh plants along its banks' },
+    dry: { rank: 35, file: 'images/news/dry-year.webp', title: 'Low water', alt: 'Low river levels exposing the banks' },
+    act: { rank: 30, file: 'images/news/restoration.webp', title: 'Restoration work', alt: 'A restored channel with patches of riverbank vegetation' },
+    wet: { rank: 25, file: 'images/news/wet-year.webp', title: 'Wet year', alt: 'High river flow in a green valley' },
+    mon: { rank: 10, file: 'images/news/monitoring.webp', title: 'Field monitoring', alt: 'A monitoring crew collecting water samples in the river' }
+  };
+  var MONITORING_ART = {
+    chem: [NEWS_ART.mon.file, NEWS_ART.mon.alt],
+    edna: ['images/news/monitor-edna.webp', 'A water sample with a filter for collecting environmental DNA'],
+    fish: ['images/news/monitor-fish.webp', 'Fish in a holding tank during a survey'],
+    flow: ['images/news/monitor-flow.webp', 'A crew measuring river flow along a marked transect'],
+    macro: ['images/news/monitor-macro.webp', 'Aquatic insects on a sorting tray'],
+    temp: ['images/news/monitor-temp.webp', 'A technician placing a temperature logger in the river']
+  };
+  var restorationArt = Object.create(null);
+  function newsArtwork(event) {
+    if (event.type === 'year') {
+      var weather = E.yearType(R, G.st.seed, event.when);
+      return NEWS_ART[weather === 'drought' ? 'dry' : weather];
     }
+    if (event.type === 'mon') {
+      var method = event.method || Object.keys(M.METHODS).find(function (id) {
+        return event.text.indexOf(M.METHODS[id].name + ' in ') === 0;
+      });
+      var photo = MONITORING_ART[method];
+      if (photo && M.METHODS[method]) return { rank: NEWS_ART.mon.rank, file: photo[0], title: M.METHODS[method].name, alt: photo[1] };
+    }
+    if (event.type === 'act') {
+      var action = event.action || (event.text.indexOf('Removal of ') === 0 ? 'remove_dam' : Object.keys(E.ACTIONS).find(function (id) {
+        return event.text.indexOf(E.ACTIONS[id].label + ' in ') === 0;
+      }));
+      var lesson = L.LESSONS[action];
+      if (lesson && lesson.a && lesson.b) {
+        if (!restorationArt[action]) {
+          var picture = L.picture(action === 'remove_dam' ? lesson.a : lesson.b).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ');
+          restorationArt[action] = { rank: NEWS_ART.act.rank, file: 'data:image/svg+xml,' + encodeURIComponent(picture),
+            title: action === 'remove_dam' ? 'Dam removal planned' : lesson.title, alt: lesson.what };
+        }
+        return restorationArt[action];
+      }
+    }
+    return NEWS_ART[event.type];
+  }
+  function newsByYear(events, report) {
+    var years = new Map();
+    if (report) years.set(report.year, { when: report.year, entries: [], choices: [], report: report });
+    events.forEach(function (event, index) {
+      var year = years.get(event.when);
+      if (!year) {
+        if (index >= 12) return;
+        year = { when: event.when, entries: [], choices: [] };
+        years.set(event.when, year);
+      }
+      if (index < 12) year.entries.push(event);
+      var art = newsArtwork(event), lead = year.choices[0];
+      if (!art) return;
+      if (!lead || art.rank > lead.rank) year.choices = [art];
+      else if (art.rank === lead.rank && !year.choices.some(function (choice) { return choice.file === art.file; })) year.choices.push(art);
+    });
+    var previous;
+    return Array.from(years.values()).sort(function (first, second) { return second.when - first.when; }).map(function (year) {
+      year.art = year.choices.find(function (choice) { return choice.file !== previous; }) || year.choices[0];
+      previous = year.art && year.art.file;
+      return year;
+    });
+  }
+  function newsYear(year, index) {
+    var when = esc(year.when), art = year.art;
+    var heading = '<h3><time datetime="' + when + '">' + when + '</time></h3>';
+    if (art) heading += '<figure class="news-scene"><img src="' + esc(art.file) + '" alt="' + esc(art.alt) + '" width="720" height="352" loading="lazy" decoding="async">' +
+      '<figcaption><b>' + esc(art.title) + '</b> <span>Simulation illustration</span></figcaption></figure>';
+    var entries = year.entries.map(function (entry) {
+      var tag = entry.node ? 'button' : 'div';
+      return '<li class="' + esc(entry.type) + '"><' + tag + ' class="entry"' + (entry.node ? ' data-node="' + esc(entry.node) + '" data-look' : '') + '><span class="t">' + esc(entry.text) + '</span></' + tag + '></li>';
+    }).join('');
+    return '<section class="news-year' + (index === 0 ? ' featured' : '') + '"><div class="news-year-heading">' + heading + '</div>' +
+      (entries ? '<ul>' + entries + '</ul>' : '') + (year.report ? newsReport(year.report) : '') + '</section>';
+  }
+  function newsReport(report) {
+    var h = '<div class="report"><h4>What changed</h4>';
+    if (report.items.length) {
+      h += '<ul>' + report.items.map(function (i) {
+        var up = i.delta > 0;
+        return '<li class="' + (up ? 'up' : 'down') + '"><button data-node="' + esc(i.node) + '" data-look><span class="d">' + (up ? '+' : '&minus;') + Math.abs(Math.round(i.delta)) + '</span><span class="t"><b>' + esc(i.nodeName) + '</b> ' + i.pillarName.toLowerCase() + ', ' + i.partName.toLowerCase() + '. ' + esc(i.reason) + (i.compared ? ' <em>Compared with untouched ' + esc(i.compared) + '.</em>' : '') + ' <span class="ev ' + (i.unsure ? 'unsure' : i.evidence) + '">' + (i.unsure ? 'cause unclear' : i.evidence === 'seen' ? 'seen from the bank' : 'measured') + '</span></span></button></li>';
+      }).join('') + '</ul>';
+    } else h += '<p class="note">Nothing you could see or had measured changed much.</p>';
+    if (report.noBase) h += '<p class="note">' + report.noBase + ' more ' + (report.noBase === 1 ? 'reading has' : 'readings have') + ' no earlier one to compare with. Next year you will be able to say.</p>';
+    if (report.unseen) h += '<p class="note"><b>' + report.unseen + ' other ' + (report.unseen === 1 ? 'change' : 'changes') + '</b> happened in the basin that nobody was measuring.</p>';
+    return h + '</div>';
+  }
+  function renderNews() {
+    var report = G.report && (G.report.items.length || G.report.unseen || G.report.noBase) ? G.report : null;
+    var years = newsByYear(G.news, report);
+    var h = years.length ? years.map(newsYear).join('') : '<p class="note">No river updates yet.</p>';
     if (h !== lastNewsMarkup) {
       $('news-content').innerHTML = h;
       lastNewsMarkup = h;
@@ -555,7 +631,7 @@
     G.news = G.news.slice(0, 40);
     if (W.season === 0) {
       var now = E.snapshot(G.st, R);
-      if (G.yearSnap) { G.report = M.report(G.st, R, G.yearSnap, now, 5); G.report.span = 'in ' + (W.year - 1); }
+      if (G.yearSnap) { G.report = M.report(G.st, R, G.yearSnap, now, 5); G.report.year = W.year - 1; }
       G.yearSnap = now;
     }
     // a dam coming out is the big moment: go and watch it
