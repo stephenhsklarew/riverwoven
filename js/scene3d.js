@@ -328,6 +328,10 @@
       fish.forEach(function (f) { f.flee = 3; });
       c.dam = 0; flashLight.intensity = 9;
     }
+    function endBlast() {
+      blast = null; charges.forEach(function (m) { m.visible = false; }); flashLight.intensity = 0; sprayP = [];
+      chunks.forEach(function (k) { scene.remove(k.m); }); puffs.forEach(function (p) { scene.remove(p.m); p.m.material.dispose(); }); chunks = []; puffs = [];
+    }
     function updateBlast(dt) {
       var i;
       if (blast) {
@@ -362,6 +366,7 @@
       var fresh = !v || view.key !== key || snap, wasRes = v && v.res;
       v = view; key = view.key;
       if (!fresh) return;
+      endBlast(); // a demolition belongs to the reach it happened on
       c = {}; var tg = targets(); NUM.forEach(function (k) { c[k] = tg[k]; });
       var s = SEASON[v.season]; sky = s.sky.slice(); grassC = s.grass.slice(); leafC = s.leaf.slice(); bareK = s.bare; snowK = s.snow; waterC = waterTarget();
       fish.forEach(function (f) { fishRoot.remove(f.m); }); fish = []; flock.forEach(function (b) { scene.remove(b.m); }); flock = [];

@@ -71,6 +71,7 @@
       var fresh = !v || view.key !== key || snap;
       v = view; key = view.key;
       if (fresh) {
+        blast = null; chunks = []; flames = []; smoke = []; // a demolition belongs to the reach it happened on
         c = {};
         NUM.forEach(function (k) { c[k] = k === 'level' ? targetLevel() : k === 'dam' ? (v.res ? 1 : 0) : k === 'mud' ? (v.drained ? 1 : 0) : k === 'flow' ? (v.slack ? 0.05 : 0.4 + 0.6 * clamp(v.flowRel, 0, 1)) : (v[k] || 0); });
         build();
