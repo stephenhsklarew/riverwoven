@@ -73,8 +73,13 @@
     </section>
   </section>
   <section id="side">
-    <div id="mapbox"><svg id="map" viewBox="0 -12 1080 712" role="group" aria-label="Map of the Klamath basin"></svg>
-      <div class="legend"><span>Health</span><i class="ramp"></i><span class="lo">poor</span><span class="hi">good</span></div>
+    <div id="mapbox">
+      <header class="map-heading"><h2 id="map-title">Klamath watershed</h2></header>
+      <svg id="map" viewBox="0 -12 1080 712" role="group" aria-labelledby="map-title"></svg>
+      <div class="map-legend">
+        <div class="map-health-key"><b>Reach health</b><span>Low</span><i class="ramp" aria-hidden="true"></i><span>High</span></div>
+        <div class="map-dam-key"><span><i aria-hidden="true"></i>Dam</span><span><i class="removed" aria-hidden="true"></i>Removed dam</span></div>
+      </div>
     </div>
     <div id="chips" role="list" aria-label="Reaches, upstream to downstream"></div>
     <div id="detail" aria-label="Selected reach"></div>
