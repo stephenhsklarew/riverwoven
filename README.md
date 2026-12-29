@@ -36,3 +36,11 @@ nothing else.
   `01-frame/features/FEAT-001-river-model.md`.
 
 All numbers in the model are illustrative.
+
+## Making a release
+
+Change `version` in `package.json` and write what is new in
+`docs/releases/v<version>.md`. When that is merged to `main`, GitHub runs the
+tests, builds the offline file, and publishes the release by itself
+(`.github/workflows/release.yml`). Merges that keep the same version publish
+nothing.

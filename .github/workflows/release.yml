@@ -1,0 +1,35 @@
+# Publishes a release when main holds a version that has none yet.
+# To make one: change "version" in package.json and add docs/releases/v<version>.md.
+name: Release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write # to create the tag and the release
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this version already released?
+        id: version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected version: $version"; exit 1; }
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          released="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name')"
+          if grep -qxF "v$version" <<< "$released"; then echo "v$version is already released."; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Test, build and publish
+        if: steps.version.outputs.new == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          notes="docs/releases/$TAG.md"
+          [ -f "$notes" ] || { echo "::error::Write the release notes in $notes first."; exit 1; }
+          npm test
+          node tools/bundle.js "RiverWoven-$TAG.html"
+          gh release create "$TAG" "RiverWoven-$TAG.html" --target "$GITHUB_SHA" --title "RiverWoven $TAG" --notes-file "$notes"
