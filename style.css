@@ -501,3 +501,16 @@ button.crew:hover:not(:disabled) { background: #e3f0ec; } .crew span { color: va
 @media (max-width: 899px) { #volume { top: auto; bottom: 64px; left: 10px; } }
 @media (max-width: 359px) { #cams { left: 6px; right: 6px; justify-content: flex-end; gap: 2px; } #cams button { padding: 5px 6px; } }
 @media (max-width: 380px) { #volume { padding: 4px 8px; } #volume .volume { gap: 6px; } #volume .volume input { min-width: 60px; width: 60px; } #volume .volume button { min-width: 76px; } }
+
+/* how-to-play film */
+.filmbox { position: relative; margin: 0 auto 12px; } .dialog-film .filmbox { max-width: max(320px, calc((100vh - 235px) * 16 / 9)); }
+.filmplay { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 18px; border: 2px solid #fff; border-radius: 26px; background: var(--teal); color: #fff; font-weight: 700; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,.4); } .filmplay:hover { background: var(--deep); } .filmplay small { font-size: 14px; font-weight: 400; }
+.dialog-actions { position: sticky; bottom: 0; z-index: 1; }
+@media (max-height: 520px) { .dialog-film .filmbox { max-width: calc((100vh - 125px) * 16 / 9); } .dialog-film .dialog-actions { display: none; } }
+@media (max-width: 359px) { .filmplay small { display: none; } }
+.film { display: block; width: 100%; aspect-ratio: 16 / 9; margin: 0; background: #0b1410; border-radius: 8px; } .dialog-film { max-width: 980px; }
+.steps-text summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--deep); font-weight: 600; }
+#modal { z-index: 16; } .film:focus-visible { outline-offset: 3px; }
+#filmBtn { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; font-size: 14px; font-weight: 600; white-space: nowrap; } #filmBtn:hover { background: rgba(255,255,255,.09); }
+@media (min-width: 900px) and (min-height: 521px) { #top { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; grid-template-areas: "brand playback film menu"; } #filmBtn { grid-area: film; justify-self: end; } }
+@media (max-width: 899px), (max-height: 520px) { #top { grid-template-areas: "brand film film" "playback playback menu"; grid-template-columns: minmax(0, 1fr) auto 44px; } #filmBtn { grid-area: film; min-height: 44px; justify-self: end; } .brand .river { display: none; } }

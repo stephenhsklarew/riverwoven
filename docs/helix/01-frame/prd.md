@@ -289,6 +289,8 @@ Rules in [FEAT-002](features/FEAT-002-monitoring.md).
   [FEAT-005](features/FEAT-005-usability-and-access.md).
 - **FR-44** — The game has steady river sound, fieldwork sounds and a volume
   control ([FEAT-006](features/FEAT-006-sound.md)).
+- **FR-45** — A how-to-play film can be watched from the welcome, play and
+  game-over screens ([FEAT-007](features/FEAT-007-how-to-play-film.md)).
 
 ### Subsystem: Data model and RiverSignal readiness
 
