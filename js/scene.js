@@ -47,7 +47,7 @@
       return a === null ? null : [a + 12, b - 12];
     }
 
-    function targetLevel() { return v.lake ? LAKE_LEVEL : v.res ? RES_LEVEL : 302 + (1 - clamp(v.flowRel, 0, 1)) * 40; }
+    function targetLevel() { return v.lake ? LAKE_LEVEL + 62 * (v.lakeLow || 0) : v.res ? RES_LEVEL : 302 + (1 - clamp(v.flowRel, 0, 1)) * 40; }
 
     function build() {
       trees = []; reeds = []; weeds = []; fish = []; mats = []; motes = []; bugs = []; rings = []; splashes = []; flock = [];
@@ -74,7 +74,7 @@
         if (still) settle = 20;
         blast = null; chunks = []; flames = []; smoke = []; // a demolition belongs to the reach it happened on
         c = {};
-        NUM.forEach(function (k) { c[k] = k === 'level' ? targetLevel() : k === 'dam' ? (v.res ? 1 : 0) : k === 'mud' ? (v.drained ? 1 : 0) : k === 'flow' ? (v.slack ? 0.05 : 0.4 + 0.6 * clamp(v.flowRel, 0, 1)) : (v[k] || 0); });
+        NUM.forEach(function (k) { c[k] = k === 'level' ? targetLevel() : k === 'dam' ? (v.res || v.lakeDam ? 1 : 0) : k === 'mud' ? (v.drained || v.lakeLow > 0.2 ? 1 : 0) : k === 'flow' ? (v.slack ? 0.05 : 0.4 + 0.6 * clamp(v.flowRel, 0, 1)) : (v[k] || 0); });
         build();
         trees.forEach(function (tr) { tr.g = wantTree(tr); });
         reeds.forEach(function (r) { r.g = r.pr < c.marsh ? 1 : 0; });
@@ -84,7 +84,7 @@
       }
     }
     function wantTree(tr) {
-      var gy = ground(tr.x), under = gy > surf() - 8 || (c.dam > 0.5 && tr.x > DAM_X - 30 && tr.x < DAM_X + 80);
+      var gy = ground(tr.x), under = gy > surf() - 8 || (v.lakeLow > 0.1 && gy > yo + LAKE_LEVEL - 8) || (c.dam > 0.5 && tr.x > DAM_X - 30 && tr.x < DAM_X + 80);
       if (under) return 0;
       return tr.pr < v.riparian ? 1 : tr.pr < v.ripT ? 0.3 : 0;
     }
@@ -136,7 +136,7 @@
     function updateBlast(dt) {
       if (blast) {
         var before = blast.t; blast.t += dt;
-        if (blast.t < 1.1 && !blast.small) { c.dam = 1; c.level = RES_LEVEL; }
+        if (blast.t < 1.1 && !blast.small) { c.dam = 1; c.level = v.lake ? LAKE_LEVEL : RES_LEVEL; }
         if (before < 1.1 && blast.t >= 1.1) detonate();
         if (!blast.small && blast.t > 1.1 && blast.t < 4.5) { c.level += (targetLevel() - c.level) * (1 - Math.exp(-dt * 1.1)); if (Math.random() < dt * 30) splashes.push({ x: DAM_X - rr(0, 260), y: surf(), vx: rr(-80, 80), vy: rr(-200, -60), life: rr(0.4, 0.9), r: rr(1.5, 3.5) }); if (Math.random() < dt * 7) smoke.push({ x: DAM_X + rr(-40, 60), y: yo + rr(250, 380), vx: rr(-20, 20), vy: rr(-70, -30), r: rr(16, 34), life: rr(2, 4), max: 4 }); }
         if (blast.t > 9) blast = null;
@@ -182,7 +182,7 @@
 
     function event(name, o) {
       if (!v || (still && !(o && o.freeze))) return;
-      if (name === 'blast' && !v.lake) { blast = { t: 0, small: !!(o && o.small) }; chunks = []; flames = []; smoke = []; if (!blast.small) { c.dam = 1; c.level = RES_LEVEL; } camX = camTarget(); if (still) settle = 36; }
+      if (name === 'blast' && (!v.lake || (o && o.lake))) { blast = { t: 0, small: !!(o && o.small) }; chunks = []; flames = []; smoke = []; if (!blast.small) { c.dam = 1; c.level = v.lake ? LAKE_LEVEL : RES_LEVEL; } camX = camTarget(); if (still) settle = 36; }
       if (name === 'fishkill') fish.forEach(function (f) { if (f.k === 'salmon' && Math.random() < 0.6) f.dead = 0.01; });
       if (name === 'act') for (var i = 0; i < 26; i++) splashes.push({ x: rr(0, W), y: rr(yo + 120, yo + 300), vx: rr(-10, 10), vy: rr(-40, -10), life: rr(0.6, 1.4), col: [240, 214, 120], r: rr(1.5, 3.2) });
     }
@@ -381,13 +381,14 @@
       // side channel pond on a reconnected floodplain
       if (!v.lake && c.flood > 0.36 && c.dam < 0.5) { var fa = clamp((c.flood - 0.36) / 0.3, 0, 1); ctx.fillStyle = rgb(mix(waterC, [255, 255, 255], 0.1), fa); ctx.beginPath(); ctx.ellipse(805, yo + 276, 40, 9 + 9 * fa, 0, 0, TAU); ctx.fill(); }
       // the dam
-      if (c.dam > 0.02 && !v.lake) {
+      if (c.dam > 0.02) {
+        ctx.save(); if (v.lake) ctx.translate(0, 62);
         ctx.globalAlpha = clamp(c.dam * 1.3, 0, 1);
         ctx.fillStyle = '#9b9d9f'; poly([[DAM_X - 4, yo + 160], [DAM_X + 22, yo + 160], [DAM_X + 62, yo + 400], [DAM_X - 30, yo + 400]], true); ctx.fill();
         ctx.fillStyle = '#7d7f82'; poly([[DAM_X + 22, yo + 160], [DAM_X + 62, yo + 400], [DAM_X + 44, yo + 400], [DAM_X + 12, yo + 160]], true); ctx.fill();
         ctx.fillStyle = '#86888b'; ctx.fillRect(DAM_X - 8, yo + 152, 34, 10);
         ctx.fillStyle = rgb(mix([140, 122, 94], [120, 112, 100], snowK * 0.4)); poly([[DAM_X + 40, yo + 262], [W, yo + 200], [W, H], [DAM_X + 40, H]], true); ctx.fill();
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = 1; ctx.restore();
       }
       if (blast && blast.small ? blast.t < 1.1 : v.dam2) { // the low dam just downstream
         ctx.fillStyle = '#8f9193'; poly([[LOW_X - 6, yo + 178], [LOW_X + 10, yo + 178], [LOW_X + 26, yo + 252], [LOW_X - 14, yo + 252]], true); ctx.fill(); ctx.fillStyle = '#7a7c7f'; ctx.fillRect(LOW_X - 9, yo + 172, 22, 7);
@@ -449,7 +450,7 @@
       if (H > 620) { H = 620; viewW = Math.max(600, H * asp); H = viewW / asp; }
       yo = H - H0; camX = camTarget();
     }
-    function camTarget() { return clamp((v && (v.res || (blast && blast.t < 6)) ? 640 : 480) - viewW / 2, 0, W - viewW); }
+    function camTarget() { return clamp((v && (v.res || v.lakeDam || (blast && blast.t < 6)) ? 640 : 480) - viewW / 2, 0, W - viewW); }
     function frame(now) {
       if (!running) return;
       var dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;

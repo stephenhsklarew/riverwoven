@@ -45,7 +45,7 @@
 
     /* ----- camera: drag to spin, buttons for set views ----- */
     var cs = { th: 0.62, ph: 0.5, tth: 0.62, tph: 0.5, zoom: 1 }, drag = null, wasDrag = false, userMoved = false;
-    function base() { return v && v.res ? Math.PI : 0; } // look at a reservoir from its upstream end, so the dam does not hide it
+    function base() { return v && (v.res || v.lakeDam) ? Math.PI : 0; } // look at a reservoir from its upstream end, so the dam does not hide it
     function camera(name) {
       var b = base();
       if (name === 'side') { cs.tth = b; cs.tph = 0.07; }
@@ -78,10 +78,11 @@
     }
     function levelAt(z) { return z < ZD ? c.level : c.down; }
     function riverLevel() { return -0.2 - (1 - clamp(v.flowRel, 0, 1)) * 4; }
+    function brim() { return v.lake ? LAKE_L : RES; } // how high the water stands behind the dam
     function targets() {
-      var rl = riverLevel();
-      return { level: v.lake ? LAKE_L : v.res ? RES : rl, down: v.lake ? LAKE_L : rl, A: v.A, turb: v.turb, pulse: v.pulse, riparian: v.riparian, flood: v.flood || 0, marsh: v.marsh || 0,
-        invasive: v.invasive, insects: v.insects, dam: v.res ? 1 : 0, mud: v.drained ? 1 : 0, flow: v.slack ? 0.05 : 0.4 + 0.6 * clamp(v.flowRel, 0, 1) };
+      var rl = riverLevel(), lk = LAKE_L - 10.4 * (v.lakeLow || 0);
+      return { level: v.lake ? lk : v.res ? RES : rl, down: v.lake ? (v.lakeDam ? -3 : lk) : rl, A: v.A, turb: v.turb, pulse: v.pulse, riparian: v.riparian, flood: v.flood || 0, marsh: v.marsh || 0,
+        invasive: v.invasive, insects: v.insects, dam: v.res || v.lakeDam ? 1 : 0, mud: v.drained || v.lakeLow > 0.2 ? 1 : 0, flow: v.slack ? 0.05 : 0.4 + 0.6 * clamp(v.flowRel, 0, 1) };
     }
     function wet(level) { // wet span of the channel, before the meander shifts it
       var a = null, b = null;
@@ -140,7 +141,7 @@
         var n1 = 0.5 + 0.5 * Math.sin(x * 0.21 + z * 0.13 + v.seedN) * Math.sin(z * 0.19 - x * 0.07), n2 = 0.5 + 0.5 * Math.sin(x * 0.53 - z * 0.41) * Math.sin(z * 0.37 + x * 0.29);
         if (y < lv + 0.1) cc = mix(bed, [70, 66, 60], clamp((lv - y) / 9, 0, 0.5) + g * 0.12);
         else {
-          cc = c.mud > 0.3 && y < RES + 0.6 && z < ZD ? mix(mudG, mud, n2 * 0.3 * (1 - c.riparian)) : mix(mix(green, deep, n1 * 0.8), dry, n2 * 0.45 * (1 - lush));
+          cc = c.mud > 0.3 && v.lake && y < brim() + 0.6 ? mix([150, 122, 84], [112, 88, 60], n2) : c.mud > 0.3 && y < brim() + 0.6 && z < ZD ? mix(mudG, mud, n2 * 0.3 * (1 - c.riparian)) : mix(mix(green, deep, n1 * 0.8), dry, n2 * 0.45 * (1 - lush));
           cc = mix(cc, gravel, clamp(1 - (y - lv - 0.1) / 1.5, 0, 0.85) * (0.6 + 0.4 * n2));
           if (y - lv < 0.5) cc = mix(cc, [120, 110, 92], 0.35); // damp edge
           if (snowK > 0.3) cc = mix(cc, [240, 244, 246], clamp((snowK - 0.3) * 1.2 * (0.75 + n1 * 0.4), 0, 1));
@@ -151,7 +152,7 @@
       tgeo.attributes.color.needsUpdate = true;
       tuftM.color.copy(col(mix(mix(grassC, [60, 110, 56], 0.3), dry, 0.5 * (1 - lush))));
       for (i = 0; i < NTUFT; i++) {
-        var tp = tuftP[i], show = tp[1] > levelAt(tp[2]) + 0.5 && tp[4] < 0.25 + lush * 0.75 && !(c.mud > 0.3 && tp[1] < RES + 0.6 && tp[2] < ZD && tp[4] > c.riparian) && snowK < 0.75;
+        var tp = tuftP[i], show = tp[1] > levelAt(tp[2]) + 0.5 && tp[4] < 0.25 + lush * 0.75 && !(c.mud > 0.3 && tp[1] < brim() + 0.6 && (v.lake || (tp[2] < ZD && tp[4] > c.riparian))) && snowK < 0.75;
         dummy.position.set(tp[0], tp[1] - 0.05, tp[2]); dummy.rotation.set(0, tp[4] * 6, (tp[4] - 0.5) * 0.3); dummy.scale.setScalar(show ? tp[3] : 0.0001); dummy.updateMatrix(); tufts.setMatrixAt(i, dummy.matrix);
       }
       tufts.instanceMatrix.needsUpdate = true;
@@ -244,7 +245,7 @@
     }
     function wantTree(tr) {
       var gy = ground(tr.x, tr.z);
-      if (gy < levelAt(tr.z) + 0.5 || (c.dam > 0.5 && Math.abs(tr.z - ZD) < 5)) return 0;
+      if (gy < levelAt(tr.z) + 0.5 || (v.lakeLow > 0.1 && gy < LAKE_L + 0.5) || (c.dam > 0.5 && Math.abs(tr.z - ZD) < 5)) return 0;
       return tr.pr < v.riparian ? 1 : tr.pr < v.ripT ? 0.3 : 0;
     }
 
@@ -459,7 +460,7 @@
     /* ----- demolition ----- */
     var blast = null, chunks = [], puffs = [], chunkG = new T.DodecahedronGeometry(1, 0), puffG = new T.IcosahedronGeometry(1, 1);
     function detonate() {
-      var i, m, low = blast.small, Z = low ? Z2 : ZD, K = low ? 0.5 : 1; // Z: which dam, K: how big
+      var i, m, low = blast.small, Z = low ? Z2 : ZD, K = low ? 0.5 : v.lake ? 0.8 : 1; // Z: which dam, K: how big
       for (i = 0; i < 80 * K; i++) { m = new T.Mesh(chunkG, concrete); var s = rr(0.6, 2.4); m.scale.set(s, s * rr(0.5, 1), s * rr(0.6, 1.2)); m.position.set(rr(-HX + 4, HX - 4), rr(-8, low ? 2 : 11), Z + rr(-2, 2)); m.castShadow = true; scene.add(m); var a = rr(0, TAU), up = rr(14, 46) * (low ? 0.72 : 1), out = rr(4, 26); chunks.push({ m: m, vx: Math.cos(a) * out * 0.6 + m.position.x * 0.12, vy: up, vz: Math.sin(a) * out, r: [rr(-6, 6), rr(-6, 6), rr(-6, 6)], life: rr(3, 5.5), wet: false }); }
       for (i = 0; i < 46 * K; i++) { m = new T.Mesh(puffG, new T.MeshBasicMaterial({ color: i % 3 ? 0xffa030 : 0xfff0b0, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false })); m.position.set(rr(-36, 36), rr(-6, low ? 3 : 12), Z + rr(-3, 3)); m.scale.setScalar(rr(2, 5)); scene.add(m); puffs.push({ m: m, fire: true, vx: rr(-10, 10), vy: rr(4, 26), vz: rr(-12, 12), grow: rr(5, 12), life: rr(0.5, 1.3), max: 1.3 }); }
       for (i = 0; i < 40 * K; i++) { m = new T.Mesh(puffG, new T.MeshPhongMaterial({ color: i % 2 ? 0x55514c : 0x8a857c, transparent: true, opacity: 0.8, flatShading: true, depthWrite: false })); m.position.set(rr(-40, 40), rr(-6, low ? 3 : 12), Z + rr(-5, 5)); m.scale.setScalar(rr(2.5, 5)); scene.add(m); puffs.push({ m: m, vx: rr(-3, 3), vy: rr(5, 13), vz: rr(-4, 4), grow: rr(1.5, 3.2), life: rr(3, 6.5), max: 6.5 }); }
@@ -476,7 +477,7 @@
       var i;
       if (blast) {
         var before = blast.t; blast.t += dt;
-        if (blast.t < 1.2) { if (!blast.small) { c.dam = 1; c.level = RES; } var on = Math.floor(blast.t * (4 + blast.t * 9)) % 2 === 0; charges.forEach(function (m) { m.visible = true; m.scale.setScalar(on ? 1.5 : 0.7); }); }
+        if (blast.t < 1.2) { if (!blast.small) { c.dam = 1; c.level = brim(); } var on = Math.floor(blast.t * (4 + blast.t * 9)) % 2 === 0; charges.forEach(function (m) { m.visible = true; m.scale.setScalar(on ? 1.5 : 0.7); }); }
         else charges.forEach(function (m) { m.visible = false; });
         if (before < 1.2 && blast.t >= 1.2) detonate();
         if (!blast.small && blast.t > 1.2 && blast.t < 5.5) { c.level += (c.down - c.level) * (1 - Math.exp(-dt * 0.9)); for (i = 0; i < 3; i++) if (sprayP.length < 250) sprayP.push({ x: rr(-18, 18) + meander(ZD), y: c.level, z: ZD + rr(-1, 6), vx: rr(-4, 4), vy: rr(4, 16), vz: rr(4, 20), life: rr(0.5, 1.2) }); }
@@ -520,9 +521,9 @@
     function event(name, o) {
       if (!v || (still && !(o && o.freeze))) return;
       if (name === 'fishkill') fish.forEach(function (f) { if (f.k === 'salmon' && Math.random() < 0.6) f.dead = 0.01; });
-      if (name === 'blast' && !v.lake) {
-        var low = !!(o && o.small); endBlast(); blast = { t: 0, small: low }; if (!low) { c.dam = 1; c.level = RES; } faceKey = '';
-        charges.forEach(function (m, k) { m.position.y = low ? -2 + k % 2 * 2.6 : 2 + k % 2 * 5; m.position.z = low ? Z2 + 1.6 : ZD - 2.4; });
+      if (name === 'blast' && (!v.lake || (o && o.lake))) {
+        var low = !!(o && o.small); endBlast(); blast = { t: 0, small: low }; if (!low) { c.dam = 1; c.level = brim(); } if (v.lake) c.down = -3; faceKey = '';
+        charges.forEach(function (m, k) { m.position.y = low ? -2 + k % 2 * 2.6 : (v.lake ? -2.5 : 2) + k % 2 * 5; m.position.z = low ? Z2 + 1.6 : ZD - 2.4; });
         if (still) settle = 34; // the picture stops just after the charge goes off
         camera('angle'); cs.tth = low ? 0.62 : Math.PI + 0.75; cs.tph = 0.42; cs.th = cs.tth; cs.ph = cs.tph;
       }
@@ -543,7 +544,7 @@
       paintT -= dt; if (paintT < 0) { paintT = 0.2; paintGround(); }
       wmat.color.copy(col(waterC)); fmat.color.copy(col(mix(waterC, [20, 46, 60], 0.3)));
       wmat.opacity = 0.46 + 0.46 * clamp(c.turb + c.pulse + c.A * 0.8, 0, 1); fmat.opacity = 0.42 + 0.4 * clamp(c.turb + c.pulse + c.A * 0.8, 0, 1);
-      dam.visible = c.dam > 0.5 && !v.lake; dam2.visible = blast && blast.small ? blast.t < 1.2 : !!v.dam2;
+      dam.visible = c.dam > 0.5; dam.position.y = v.lake ? -5 : 0; dam2.visible = blast && blast.small ? blast.t < 1.2 : !!v.dam2;
       leafM.color.copy(col(leafC)); leafM2.color.copy(col(mix(leafC, [60, 120, 70], 0.25))); firM.color.copy(col(mix([50, 96, 74], [226, 232, 232], snowK * 0.4))); reedM.color.copy(col(mix([96, 146, 70], [176, 160, 96], bareK))); willowM.color.copy(col(mix(mix([124, 154, 92], leafC, 0.35), [150, 130, 100], bareK * 0.5)));
       sun.intensity = 0.85 - snowK * 0.2; hemi.intensity = 0.72 + snowK * 0.1;
 

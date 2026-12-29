@@ -10,7 +10,7 @@
   var DUR = [Infinity, 6, 2.2, 0.7]; // seconds per season at each speed
   var TOOLS = [
     { id: 'inspect', icon: '🔍', name: 'Look' },
-    { id: 'remove_dam', icon: '⛏️', name: 'Remove dam', cost: '40–150' },
+    { id: 'remove_dam', icon: '⛏️', name: 'Remove dam', cost: '30–150' },
     { id: 'env_flow', icon: '💧', name: 'Return water' },
     { id: 'plant', icon: '🌳', name: 'Plant banks' },
     { id: 'floodplain', icon: '🏞️', name: 'Floodplain' },
@@ -196,6 +196,7 @@
       h += '<g class="node" data-node="' + n.id + '" tabindex="0" role="button"><title>' + esc(n.name) + '</title>';
       if (n.lake) {
         h += '<ellipse class="halo" cx="' + n.lake[0] + '" cy="' + n.lake[1] + '" rx="' + (n.lake[2] + 8) + '" ry="' + (n.lake[3] + 8) + '" stroke-width="3"/>';
+        h += '<ellipse class="lakebed" cx="' + n.lake[0] + '" cy="' + n.lake[1] + '" rx="' + n.lake[2] + '" ry="' + n.lake[3] + '"/>';
         h += '<ellipse class="lakefill fillc" cx="' + n.lake[0] + '" cy="' + n.lake[1] + '" rx="' + n.lake[2] + '" ry="' + n.lake[3] + '"/>';
       } else {
         h += '<path class="halo" d="' + d + '" stroke-width="' + (wide + 14) + '"/>';
@@ -246,7 +247,7 @@
       g.setAttribute('aria-label', n.name + ', health ' + Math.round(s.overall) + ', ' + band(Math.round(s.overall)));
       g.setAttribute('aria-pressed', String(selected));
       var f = g.querySelector('.fillc'), r = g.querySelector('.strokec');
-      if (f) f.setAttribute('fill', col); if (r) r.setAttribute('stroke', col);
+      if (f) { f.setAttribute('fill', col); var lv = 0.5 + 0.5 * E.lakeLevel(x); f.setAttribute('rx', n.lake[2] * lv); f.setAttribute('ry', n.lake[3] * lv); } if (r) r.setAttribute('stroke', col);
       var sea = ['chinook', 'coho', 'steelhead', 'lamprey'].filter(function (sp) { return n.species.indexOf(sp) >= 0; });
       var mean = sea.length ? sea.reduce(function (a, sp) { return a + known(n.id, sp); }, 0) / sea.length : 0;
       var eye = $('map').querySelector('[data-eye="' + n.id + '"]'), np = G.st.mon.programs.filter(function (p) { return p.node === n.id; }).length;
@@ -280,10 +281,11 @@
       flood: x.flood, marsh: x.marsh, invasive: x.invasive, salmon: salmon, lamprey: known(n.id, 'lamprey', mode === 'start'), trout: known(n.id, 'redband', mode === 'start'), sucker: known(n.id, 'sucker', mode === 'start'),
       insects: x.insects, wild: x.wild, season: mode === 'start' ? (R.startSeason || 0) : E.when(R, G.st.t).season
     };
-    var low = n.dams.filter(function (d) { return d.removable && !d.reservoir; })[0]; // a dam with no lake of its own
+    var low = n.dams.filter(function (d) { return d.removable && !d.reservoir && !d.holdsLake; })[0]; // a dam with no lake of its own
     view.dam2 = !!low && (!st.dams[low.id] || (mode !== 'start' && !!demo && demo.list.slice(demo.i + 1).some(function (b) { return b.dam === low.id; })));
+    view.lakeDam = n.dams.some(function (d) { return d.holdsLake && !st.dams[d.id]; }); view.lakeLow = Math.round((1 - E.lakeLevel(x)) * 100) / 100;
     var looked = Object.keys(mode === 'start' ? G.st.mon.obs[n.id].first.pop : G.st.mon.obs[n.id].pop).length > 0;
-    var what = lake ? 'A shallow natural lake' : res ? 'Reservoir behind ' + dam.name : x.drained ? 'The river back in its old channel, crossing the drained reservoir bed' : 'Free-flowing river';
+    var what = lake ? (view.lakeLow ? 'What is left of the lake, with no dam or rock sill to hold it' : 'A shallow natural lake, held up by Link River Dam') : res ? 'Reservoir behind ' + dam.name : x.drained ? 'The river back in its old channel, crossing the drained reservoir bed' : 'Free-flowing river';
     var notes = [];
     if (w.pulse > 0.15) notes.push('brown with released mud');
     else if (view.slack && w.A > 0.6) notes.push('blue-green algae bloom');
@@ -312,7 +314,7 @@
     if (type === 'inspect') return null;
     var u = usable(type, G.sel); if (u.ok.length) return null;
     var a = u.list.filter(function (x) { return x.dam && !x.done; })[0] || u.list[0], why = a ? a.why : NOPE[type];
-    if (type === 'remove_dam' && !a && P.byId[G.sel].dams.length) why = 'The dam here is staying: it controls the lake and irrigation supply.';
+    if (type === 'remove_dam' && !a && P.byId[G.sel].dams.length) why = P.byId[G.sel].dams[0].name + ' stays in this version.';
     return { why: why, poor: /^Costs/.test(why) };
   }
   function restoreTip(id) {
@@ -512,11 +514,11 @@
     var u = usable(G.tool, id), n = P.byId[id];
     if (!u.ok.length) { toast(u.list[0] ? u.list[0].why : 'Nothing for this tool to do on ' + n.name + '.', 'warn'); return; }
     if (G.tool === 'remove_dam') {
-      var h = '<h2>Remove a dam</h2><p>' + esc(u.ok[0].desc) + '</p>';
+      var wrecks = u.ok[0].wrecks, h = '<h2>' + (wrecks ? 'Blow up Link River Dam?' : 'Remove a dam') + '</h2>' + (wrecks ? '<p class="warnbox"><b>This will wreck the lake, and it cannot be put back.</b></p><p>Before 1921 a natural rock sill held Upper Klamath Lake up. It was cut away when this dam was built, so now only the dam holds the water.</p><ul><li>The lake falls below its natural level, and its marshes dry out.</li><li>What is left turns hot, green and short of oxygen, and that water flows on down the river.</li><li>The lake\'s two endangered suckers lose their spawning shores.</li><li>Farms lose the water the lake stored for them.</li></ul><p>You can cancel until the season it goes.</p>' : '<p>' + esc(u.ok[0].desc) + '</p>');
       var nextT = G.st.t + 1, winT = nextT; while (E.when(R, winT).season !== 0) winT++;
       var name = function (at) { var w = E.when(R, at); return w.seasonName.toLowerCase() + ' ' + w.year; }, soon = name(nextT), winter = name(winT);
       u.ok.forEach(function (a) {
-        h += '<div class="pick"><div class="ah"><b>' + esc(a.label.replace('Remove ', '')) + '</b><span class="cost">' + money(a.cost) + '</span></div><div class="btns">' + (winT === nextT ? '' : '<button class="alt" data-act="remove_dam" data-dam="' + a.dam + '" data-timing="now">Start now <small>out in ' + soon + '</small></button>') + '<button data-act="remove_dam" data-dam="' + a.dam + '" data-timing="winter">Draw down next winter <small>out in ' + winter + '</small></button></div></div>';
+        h += '<div class="pick"><div class="ah"><b>' + esc(a.label.replace('Remove ', '')) + '</b><span class="cost">' + money(a.cost) + '</span></div><div class="btns">' + (winT === nextT ? '' : '<button class="' + (wrecks ? 'danger' : 'alt') + '" data-act="remove_dam" data-dam="' + a.dam + '" data-timing="now">' + (wrecks ? 'Blow it up' : 'Start now') + ' <small>out in ' + soon + '</small></button>') + '' + (wrecks ? '<button class="danger" ' : '<button ') + 'data-act="remove_dam" data-dam="' + a.dam + '" data-timing="winter">' + (wrecks ? 'Blow it up next winter' : 'Draw down next winter') + ' <small>out in ' + winter + '</small></button></div></div>';
       });
       return modal(h + '<div class="btns"><button class="alt" data-close>Cancel</button></div>');
     }
@@ -743,7 +745,7 @@
      Still view each is a still picture, with a button to play it. */
   var demo = null, BLAST_SECS = 5;
   function startBlasts(ids, after) {
-    var list = ids.map(function (id) { var n = R.nodes.filter(function (x) { return x.dams.some(function (d) { return d.id === id; }); })[0], d = n.dams.filter(function (x) { return x.id === id; })[0]; return { node: n.id, dam: id, name: d.name, small: !d.reservoir }; });
+    var list = ids.map(function (id) { var n = R.nodes.filter(function (x) { return x.dams.some(function (d) { return d.id === id; }); })[0], d = n.dams.filter(function (x) { return x.id === id; })[0]; return { node: n.id, dam: id, name: d.name, small: !d.reservoir && !d.holdsLake, lake: !!d.holdsLake }; });
     list.sort(function (a, b) { return P.order.indexOf(b.node) - P.order.indexOf(a.node) || a.small - b.small; }); // downstream first
     var here = list.filter(function (b) { return b.node === G.sel; }); // starting where the player is looking
     demo = { list: here.concat(list.filter(function (b) { return b.node !== G.sel; })), i: -1, after: after, wait: false };
@@ -759,7 +761,7 @@
     fireBlast(b, S.still); blastCard();
   }
   function fireBlast(b, freeze) {
-    NOISE.event(freeze ? 'blast-now' : 'blast'); scene.event('blast', { small: b.small, freeze: freeze });
+    NOISE.event(freeze ? 'blast-now' : 'blast'); scene.event('blast', { small: b.small, lake: b.lake, freeze: freeze });
     if (freeze) return;
     $('scenebox').classList.remove('boom'); void $('scenebox').offsetWidth; $('scenebox').classList.add('boom');
   }
@@ -790,12 +792,12 @@
     var age = scene.blastAge(); if (age !== null && age < BLAST_SECS) return;
     if (S.still) { demo.wait = true; scene.setStill(true); fireStill(); blastCard(); } else nextBlast();
   }
-  function fireStill() { scene.clear(); render(true); scene.event('blast', { small: demo.list[demo.i].small, freeze: true }); }
+  function fireStill() { scene.clear(); render(true); scene.event('blast', { small: demo.list[demo.i].small, lake: demo.list[demo.i].lake, freeze: true }); }
 
   function tick() {
     endBlasts(true); G.undo = [];
     var was = Object.keys(G.st.dams), ev = E.step(G.st, R), W = E.when(R, G.st.t), win = false, out = [];
-    ev = ev.filter(function (x) { return x.type !== 'return' && x.type !== 'lost'; }); // found out by monitoring, not by magic
+    ev = ev.filter(function (x) { return x.type !== 'return' && (x.type !== 'lost' || E.lakeLost(G.st, R, x.node)); }); // found out by monitoring, not by magic
     var got = M.step(G.st, R);
     ev.forEach(function (x) {
       x.when = W.year; if (x.type === 'win') win = true;

@@ -35,7 +35,7 @@
 
   function starters(river, log) {
     var P = E.prepare(river), ids = P.order, dams = [], each = function (type, times) { var o = []; for (var k = 0; k < times; k++) ids.forEach(function (id) { o.push([type, id, '', '']); }); return o; };
-    P.down.forEach(function (id) { P.byId[id].dams.forEach(function (d) { if (d.removable) dams.push(['remove_dam', id, d.id, 'winter']); }); });
+    P.down.forEach(function (id) { P.byId[id].dams.forEach(function (d) { if (d.removable && !d.holdsLake) dams.push(['remove_dam', id, d.id, 'winter']); }); });
     var water = each('marsh', 2).concat(each('runoff', 2)), land = each('plant', 3), flow = each('env_flow', 3), flood = each('floodplain', 3), weeds = each('invasive', 1);
     var out = [dams.concat(water, flow, land, flood, weeds), water.concat(dams, land, flow, flood, weeds), dams.concat(land, flood, water, flow, weeds)];
     if (log && log.length) out.push(log.map(function (l) { return [l.type, l.node, l.dam || '', l.timing || '']; }).concat(out[0]));

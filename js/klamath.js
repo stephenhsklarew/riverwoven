@@ -53,7 +53,7 @@
     {
       id: 'ukl', name: 'Upper Klamath Lake', type: 'lake', down: 'keno', q: 2, tNat: 22, w: 1.5,
       riparian: 0.5, flood: null, marsh: 0.2, runoff: 0.5, agLoad: 0.2, nNat: 0.15, internal: 0.9, diversion: 0.25, divThrough: true, invasive: 0.5,
-      dams: [{ id: 'link', name: 'Link River Dam', pass: 0.85, removable: false, reservoir: false, traps: false }],
+      dams: [{ id: 'link', name: 'Link River Dam', pass: 0.85, removable: true, holdsLake: true, reservoir: false, traps: false, cost: 30, sediment: 0.5 }],
       species: ['sucker', 'redband', 'chinook', 'steelhead'],
       blurb: 'Large, shallow and naturally rich. With its marshes drained it turns green every summer, and the bloom feeds the whole river below.',
       lake: [826, 86, 30, 40], path: [[812, 52], [826, 86], [846, 70], [826, 86], [818, 128]], label: [786, 92, 'end']

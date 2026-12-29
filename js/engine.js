@@ -16,6 +16,7 @@
   var SEAS_TEMP = [-12, -6, 0, -5];
   var SEAS_DIV = [0.1, 0.7, 1, 0.5];
   var SEAS_INTERNAL = [0.3, 0.6, 1, 0.6];
+  var LOW_LAKE_FLOW = [0.1, 0.1, -0.5, -0.4]; // change in outflow when a lake has lost its storage
   var SEAS_TURB = [0.15, 0.12, 0.05, 0.08];
   var RES_TEMP = [0, -1, 2, 3]; // reservoirs lag the seasons: cooler springs, warmer falls
   var YEAR_TYPES = {
@@ -90,6 +91,11 @@
   /* ---------- derived structure ---------- */
 
   function damOpen(st, dam) { return !!st.dams[dam.id]; }
+  /* How full a natural lake is, 1 to 0. Only falls if the dam that holds it up
+     is destroyed: its natural rock sill was cut away when the dam was built. */
+  var LAKE_FLOOR = 0.25;
+  function lakeLevel(x) { return x.level === undefined ? 1 : x.level; }
+  function lakeLost(st, river, id) { return prepare(river).byId[id].dams.some(function (d) { return d.holdsLake && damOpen(st, d); }); }
   function slack(st, river, id) {
     var n = prepare(river).byId[id];
     if (n.type === 'lake') return 1;
@@ -137,10 +143,11 @@
         var w = out[u]; Qin += w.Q; QnSame += w.QnSame;
         sumT += w.Q * w.T; sumN += w.Q * w.N; sumA += w.Q * w.A; sumD += w.Q * w.d; sumM += w.M * 0.85;
       });
-      var Q = n.divThrough ? Qin * (1 - div) : Qin;
+      var low = 1 - lakeLevel(x);
+      var Q = (n.divThrough ? Qin * (1 - div) : Qin) * (low ? 1 + low * LOW_LAKE_FLOW[s] : 1) * (x.flush ? 1.8 : 1); // no storage: more in winter, little left by late summer
       var flowAlt = clamp(Q / QnSame), flowRel = Q / (P.qNat[id] * SEAS_FLOW[s]);
       var shadeK = n.type === 'trib' ? 4 : n.type === 'lake' ? 0.5 : 1.2;
-      var Teq = n.tNat + SEAS_TEMP[s] + yt.temp + warm + (1 - x.riparian) * shadeK - (x.flood || 0) * 0.8 +
+      var Teq = n.tNat + SEAS_TEMP[s] + yt.temp + warm + (1 - x.riparian) * shadeK - (x.flood || 0) * 0.8 + low * 3 + // shallow water heats faster
         (1 - Math.min(1, flowRel)) * 2.5;
       var T;
       if (!up.length) T = Teq + res * RES_TEMP[s];
@@ -152,13 +159,13 @@
       var cL = n.nNat + n.agLoad * x.runoff;
       var Nin = (sumN + qlAct * cL) / Qin;
       var ret = 0.03 + 0.12 * (x.flood || 0) + 0.25 * (x.marsh || 0);
-      var N = Nin * (1 - ret) + (n.internal || 0) * (1 - 0.7 * (x.marsh || 0)) * SEAS_INTERNAL[s] + res * 0.08 * SEAS_INTERNAL[s];
+      var N = Nin * (1 - ret) + (n.internal || 0) * (1 - 0.7 * (x.marsh || 0)) * (1 + 0.8 * low) * SEAS_INTERNAL[s] + res * 0.08 * SEAS_INTERNAL[s];
       var sat = clamp((N - 0.15) / 0.9), tf = clamp((T - 13) / 8);
       var Ain = sumA / Qin, din = sumD / Qin;
       var A = clamp(Math.max(sl * sat * tf, 0.25 * sat * tf * (1 - 0.5 * x.riparian), 0.6 * Ain));
       var release = x.sedPending * 0.6; x.sedPending -= release;
       var M = release + sumM, pulse = 40 * M / Q;
-      var d = clamp((n.type === 'lake' ? 0.45 : sl ? 0.5 : 0.25) * A + 0.12 * Math.min(1, N) + 0.5 * Math.min(1.5, pulse) + 0.15 * din, 0, 0.95);
+      var d = clamp((n.type === 'lake' ? 0.45 + 0.3 * low : sl ? 0.5 : 0.25) * A + 0.12 * Math.min(1, N) + 0.5 * Math.min(1.5, pulse) + 0.15 * din, 0, 0.95);
       var DO = doSat(T) * (1 - d);
       var Tb = SEAS_TURB[s] + (1 - x.riparian) * 0.12 + x.runoff * n.agLoad * 0.1 + pulse;
       out[id] = { Q: Q, QnSame: QnSame, flowAlt: flowAlt, flowRel: flowRel, T: T, N: N, A: A, DO: DO, Tb: Tb, pulse: pulse, d: d, M: M, season: s };
@@ -192,6 +199,7 @@
     if (sp === 'sucker') H = x.marsh !== null ? 0.3 + 0.7 * x.marsh : 0.5 + 0.25 * x.riparian + 0.25 * (x.flood || 0);
     else if (sp === 'coho') H = 0.35 + 0.25 * x.riparian + 0.4 * (x.flood === null ? x.marsh || 0 : x.flood);
     else H = 0.5 + 0.25 * x.riparian + 0.25 * (x.flood === null ? x.marsh || 0 : x.flood);
+    if (n.type === 'lake') H *= sp === 'sucker' ? lakeLevel(x) : 0.4 + 0.6 * lakeLevel(x); // suckers lose their shoreline spawning beds
     var still = sp === 'sucker' ? 1 : 1 - 0.6 * reservoir(st, river, id);
     var pred = 1 - (sp === 'sucker' ? 0.5 : 0.4) * x.invasive;
     var parts = { temperature: sT, oxygen: sDO, sediment: sTb, flow: sFlow, habitat: H, 'still water': still, 'non-native species': pred };
@@ -357,6 +365,11 @@
       var n = P.byId[pd.node], dam = n.dams.filter(function (d) { return d.id === pd.dam; })[0], x = st.nodes[pd.node];
       st.dams[dam.id] = W.year;
       x.sedPending += dam.sediment || 0;
+      if (dam.holdsLake) {
+        x.level = 1; x.flush = 1; x.marshT = 0.03; x.diversion *= 0.2; // the irrigation canal is left above the water
+        ev.push({ type: 'dam', node: pd.node, dam: dam.id, text: dam.name + ' is gone, and nothing holds ' + n.name + ' any more. A wave of green, muddy water is heading down the river.' });
+        return false;
+      }
       if (dam.reservoir) {
         x.drained = 1; x.riparian *= 0.3; x.ripT = Math.max(0.35, x.riparian);
         x.invasive = Math.max(x.invasive, 0.6);
@@ -367,6 +380,10 @@
     // slow changes on the land
     river.nodes.forEach(function (n) {
       var x = st.nodes[n.id];
+      if (lakeLost(st, river, n.id)) {
+        var was = lakeLevel(x); x.level = was + (LAKE_FLOOR - was) * 0.45; x.flush = was > 0.6 ? 1 : 0; x.marsh += (x.marshT - x.marsh) * 0.25;
+        if (was >= 0.45 && x.level < 0.45) ev.push({ type: 'bloom', node: n.id, text: n.name + ' has shrunk back from its shore. The marshes and the spawning beds of the suckers are dry mud, and what water is left is shallow and hot.' });
+      }
       x.riparian += (x.ripT - x.riparian) * 0.06;
       if (x.flood !== null) x.flood += (x.floodT - x.flood) * 0.15;
       if (x.marsh !== null) x.marsh += (x.marshT - x.marsh) * 0.08;
@@ -422,13 +439,13 @@
       if (!dm.removable) return;
       var gone = damOpen(st, dm), queued = st.pending.some(function (p) { return p.dam === dm.id; });
       add('remove_dam', {
-        dam: dm.id, label: 'Remove ' + dm.name, cost: dm.cost, timing: true,
+        dam: dm.id, label: 'Remove ' + dm.name, cost: dm.cost, timing: true, wrecks: !!dm.holdsLake,
         enabled: !gone && !queued, why: gone ? 'Removed in ' + st.dams[dm.id] + '.' : queued ? 'Drawdown is scheduled.' : '',
         done: gone,
-        desc: 'Opens the river to fish and ends the reservoir. The mud behind the dam goes downstream first. Draw down in winter, when flows are high and few fish are in the river, or start now.'
+        desc: dm.holdsLake ? 'This dam is all that holds Upper Klamath Lake up. Blow it up and the lake falls, its marshes dry out, and hot green water runs down the river. It cannot be put back.' : 'Opens the river to fish and ends the reservoir. The mud behind the dam goes downstream first. Draw down in winter, when flows are high and few fish are in the river, or start now.'
       });
     });
-    if (n.diversion > 0) {
+    if (n.diversion > 0 && !lakeLost(st, river, id)) {
       var steps = Math.round((n.diversion - x.diversion) / (n.diversion * 0.25));
       add('env_flow', { enabled: steps < 3, why: steps >= 3 ? 'No more water can be bought back.' : '', level: steps, max: 3,
         desc: 'Buy back a quarter of the water now taken out. More water is cooler water, and a river that rises and falls as it should.' });
@@ -440,7 +457,8 @@
       add('floodplain', { enabled: x.floodT < 0.89 && !under, why: under ? 'The valley floor is under the reservoir.' : x.floodT >= 0.89 ? 'The floodplain is reconnected.' : '', level: x.done.floodplain || 0,
         desc: 'Set back levees and reopen side channels so high water spreads out. Cools the water, traps nutrients, and gives young fish somewhere to grow.' });
     }
-    if (x.marsh !== null) add('marsh', { enabled: x.marshT < 0.89, why: x.marshT >= 0.89 ? 'The marsh is restored.' : '', level: x.done.marsh || 0,
+    var dry = lakeLost(st, river, id);
+    if (x.marsh !== null) add('marsh', { enabled: x.marshT < 0.89 && !dry, why: dry ? 'The water has drawn back from the marshes. Nothing can be restored here until something holds the lake up.' : x.marshT >= 0.89 ? 'The marsh is restored.' : '', level: x.done.marsh || 0,
       desc: 'Breach dikes and let drained land become marsh again. Marsh holds phosphorus, and it is where young suckers grow.' });
     if (n.agLoad > 0.08) add('runoff', { enabled: x.runoffT > 0.16, why: x.runoffT <= 0.16 ? 'Runoff is as low as it will go.' : '', level: x.done.runoff || 0,
       desc: 'Fence stock out of the water, catch irrigation tailwater and treat it in ponds. Less phosphorus reaches the river and everything below it.' });
@@ -537,7 +555,7 @@
     var sc = score(st, river), raw = {};
     river.nodes.forEach(function (n) {
       var x = st.nodes[n.id];
-      raw[n.id] = { riparian: x.riparian, flood: x.flood, marsh: x.marsh, runoff: x.runoff, diversion: x.diversion, invasive: x.invasive,
+      raw[n.id] = { level: lakeLevel(x), riparian: x.riparian, flood: x.flood, marsh: x.marsh, runoff: x.runoff, diversion: x.diversion, invasive: x.invasive,
         hatch: x.hatch, res: reservoir(st, river, n.id), pop: JSON.parse(JSON.stringify(x.pop)), a: sc.nodes[n.id].annual };
     });
     // conditions are scored on the past year, so name the year the last summer fell in
@@ -552,8 +570,9 @@
       case 'free': return 'The reservoir has drained and the river is flowing in its own channel again.';
       case 'flow': return ra.diversion < rb.diversion - 0.01 ? 'More water is being left in the river.' : up ? 'A wetter year: less of the river was taken for irrigation.' : 'In a dry year a bigger share of the river is taken for irrigation.';
       case 'sed': return 'With the dam gone, sand and gravel move down the river again and rebuild bars and spawning beds.';
-      case 'flood': return 'Reconnected floodplain and marsh are filling in.';
+      case 'flood': if (!up && ra.level < rb.level) return 'With no dam to hold it, the lake has drawn back and left its marshes dry.'; return 'Reconnected floodplain and marsh are filling in.';
       case 'temp':
+        if (!up && ra.level < rb.level - 0.02) return 'The lake is a fraction of its depth, and shallow water heats up fast.';
         if (!up) return hotter ? 'A hotter year warmed the water.' : ra.riparian < rb.riparian - 0.05 ? 'The drained reservoir bed is bare, with nothing to shade the water.' : drier ? 'Less water in the channel heats up faster.' : 'The climate is slowly warming, and nothing here is offsetting it.';
         if (ra.riparian > rb.riparian + 0.04) return 'The planted banks are growing up and shading the water.';
         if (ra.res < rb.res) return 'Without a reservoir sitting in the sun, the water stays cooler.';
@@ -564,6 +583,7 @@
         if (!up) return ra.a.pulseMax > rb.a.pulseMax + 0.05 ? 'Mud from the drained reservoir used up oxygen as it passed.' : ra.a.Amax > rb.a.Amax ? 'More algae grew, and when algae die and rot they use up the oxygen.' : 'Warmer water holds less oxygen.';
         return ra.a.pulseMax < rb.a.pulseMax - 0.05 ? 'The sediment pulse has passed.' : ra.res < rb.res ? 'Moving water mixes with air; the still reservoir did not.' : 'Less algae is rotting in the water, so less oxygen is used up.';
       case 'algae':
+        if (!up && ra.level < rb.level - 0.02) return 'A shallow lake is hot, and wind stirs phosphorus up from its bed: perfect for algae.';
         if (!up) return 'Warm water and plenty of nutrients fed more algae.';
         if (ra.res < rb.res) return 'Blue-green algae need warm, still water. The reservoir that gave them that is gone.';
         if (ra.runoff < rb.runoff - 0.03 || (ra.marsh || 0) > (rb.marsh || 0) + 0.03) return 'Less phosphorus is reaching the water here, so there is less to feed algae.';
@@ -615,6 +635,6 @@
     SEASONS: SEASONS, SPECIES: SPECIES, ACTIONS: ACTIONS, GROUPS: GROUPS, YEAR_TYPES: YEAR_TYPES, PART_NAMES: PART_NAMES, WEIGHTS: WEIGHTS,
     prepare: prepare, newGame: newGame, step: step, act: act, mark: mark, unact: unact, cancelDam: cancelDam, actionsFor: actionsFor, score: score, nodeScore: nodeScore,
     snapshot: snapshot, report: report, replay: replay, contributions: contributions, when: when, yearType: yearType,
-    access: access, reservoir: reservoir, slack: slack, annual: annual, suitability: suitability, totalSteps: totalSteps, clamp: clamp, round1: round1
+    access: access, lakeLevel: lakeLevel, lakeLost: lakeLost, reservoir: reservoir, slack: slack, annual: annual, suitability: suitability, totalSteps: totalSteps, clamp: clamp, round1: round1
   };
 });
