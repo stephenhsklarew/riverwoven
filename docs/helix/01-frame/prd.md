@@ -291,6 +291,10 @@ Rules in [FEAT-002](features/FEAT-002-monitoring.md).
   control ([FEAT-006](features/FEAT-006-sound.md)).
 - **FR-45** — A how-to-play film can be watched from the welcome, play and
   game-over screens ([FEAT-007](features/FEAT-007-how-to-play-film.md)).
+- **FR-46** — Every dam that comes out has an explosion the player can see
+  ([FEAT-008](features/FEAT-008-dam-explosions.md)).
+- **FR-47** — The player can destroy the dam that holds up Upper Klamath Lake
+  and see the harm it does ([FEAT-009](features/FEAT-009-destroying-the-lake-dam.md)).
 
 ### Subsystem: Data model and RiverSignal readiness
 

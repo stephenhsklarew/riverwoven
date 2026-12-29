@@ -47,14 +47,14 @@ const DAMS_FIRST = [DAMS[0], ...times(2, [['marsh', 'ukl']]), ...times(2, [['pla
 const UPPER_BASIN_FIRST = [...times(2, all('marsh', ['ukl', 'wood'])), ...all('runoff', FARMED), ...times(2, all('plant', TRIBS)),
   ...times(2, all('env_flow', ['shasta', 'scott', 'trinity'])), DAMS[0], ...times(2, [['plant', 'irongate']]), DAMS[1], DAMS[2], ...times(2, [['plant', 'copco']]), DAMS[3], ...times(2, [['plant', 'boyle']]), ...REST];
 
-test('a new game has 16 connected nodes and four removable dams (FR-1)', () => {
+test('a new game has 16 connected nodes and five removable dams (FR-1)', () => {
   const P = E.prepare(R);
   assert.strictEqual(R.nodes.length, 16);
   assert.strictEqual(R.nodes.filter((n) => n.down === null).length, 1);
   R.nodes.forEach((n) => { if (n.down) assert.ok(P.byId[n.down], n.id + ' flows into a real node'); });
   assert.deepStrictEqual(P.downPath.sprague, ['williamson', 'ukl', 'keno', 'boyle', 'copco', 'irongate', 'ig_shasta', 'middle', 'lower']);
   const removable = [].concat(...R.nodes.map((n) => n.dams.filter((d) => d.removable).map((d) => d.id)));
-  assert.deepStrictEqual(removable.sort(), ['boyle', 'copco1', 'copco2', 'irongate']);
+  assert.deepStrictEqual(removable.sort(), ['boyle', 'copco1', 'copco2', 'irongate', 'link']);
 });
 
 test('removing Iron Gate turns its reservoir into a planted, flowing reach (FR-5)', () => {
@@ -240,4 +240,22 @@ test('a scheduled dam removal can be cancelled for a full refund until it starts
   assert.ok(E.act(st, R, { type: 'remove_dam', node: 'irongate', dam: dam.id, timing: 'now' }).ok);
   E.step(st, R);
   assert.strictEqual(E.cancelDam(st, R, dam.id).ok, false, 'the dam is already out');
+});
+
+test('destroying Link River Dam wrecks the lake and the river below it (LAKE-1 to LAKE-4)', () => {
+  for (const seed of [3, 11, 42]) {
+    const a = E.newGame(R, seed), b = E.newGame(R, seed), ev = [];
+    assert.ok(E.act(b, R, { type: 'remove_dam', node: 'ukl', dam: 'link', timing: 'now' }).ok);
+    for (let t = 0; t < 80; t++) { E.step(a, R); ev.push(...E.step(b, R)); }
+    const A = E.nodeScore(a, R, 'ukl'), B = E.nodeScore(b, R, 'ukl');
+    assert.strictEqual(E.lakeLevel(a.nodes.ukl), 1);
+    assert.ok(E.lakeLevel(b.nodes.ukl) < 0.3, 'the lake falls');
+    assert.ok(b.nodes.ukl.marsh < 0.1 && b.nodes.ukl.pop.sucker < 0.02, 'marsh and suckers go');
+    assert.ok(B.water < A.water - 8 && B.life < A.life - 8, 'the lake is worse');
+    for (const id of ['irongate', 'ig_shasta']) assert.ok(E.nodeScore(b, R, id).water < E.nodeScore(a, R, id).water - 4, id + ' gets worse water');
+    assert.ok(E.score(b, R).basin.overall < E.score(a, R).basin.overall - 1.5, 'the basin is worse off');
+    assert.ok(ev.some((e) => /shrunk back/.test(e.text)));
+    const marsh = E.actionsFor(b, R, 'ukl').find((x) => x.type === 'marsh');
+    assert.strictEqual(marsh.enabled, false);
+  }
 });

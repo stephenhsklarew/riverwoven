@@ -10,7 +10,7 @@
   var DUR = [Infinity, 6, 2.2, 0.7]; // seconds per season at each speed
   var TOOLS = [
     { id: 'inspect', icon: '🔍', name: 'Look' },
-    { id: 'remove_dam', icon: '⛏️', name: 'Remove dam', cost: '40–150' },
+    { id: 'remove_dam', icon: '⛏️', name: 'Remove dam', cost: '30–150' },
     { id: 'env_flow', icon: '💧', name: 'Return water' },
     { id: 'plant', icon: '🌳', name: 'Plant banks' },
     { id: 'floodplain', icon: '🏞️', name: 'Floodplain' },
@@ -100,7 +100,7 @@
   function newGame() {
     G.st = E.newGame(R, (Date.now() ^ (Math.random() * 1e9)) >>> 0);
     M.ensure(G.st, R);
-    G.news = []; G.reports = {}; G.openYears = {}; G.refused = null; G.undo = []; G.coach = 1; G.view = 'now'; G.sel = 'irongate'; G.tool = 'inspect'; G.mode = 'restore'; G.method = null; G.speed = 0; G.acc = 0; closeField();
+    G.news = []; G.reports = {}; G.openYears = {}; G.refused = null; G.undo = []; G.coach = 1; G.nudge = false; G.view = 'now'; G.sel = 'irongate'; G.tool = 'inspect'; G.mode = 'restore'; G.method = null; G.speed = 0; G.acc = 0; closeField();
     G.yearSnap = E.snapshot(G.st, R);
     save(); render(true);
   }
@@ -156,7 +156,15 @@
       b.setAttribute('aria-pressed', String(+b.dataset.speed === G.speed)); b.disabled = G.st.over;
     });
   }
-  function setSpeed(s) { if (G.st.over) s = 0; G.speed = s; if (s) G.lastSpeed = s; if (!s) G.acc = 0; renderSpeed(); if (s && G.coach === 4) coach(0); }
+  function setSpeed(s) { if (G.st.over) s = 0; G.speed = s; if (s) G.lastSpeed = s; if (!s) G.acc = 0; renderSpeed(); if (s) G.nudge = false; renderNudge(); }
+  /* Work done while time is stopped changes nothing yet: say so, beside Play. */
+  function renderNudge() {
+    var on = !!G.nudge && !G.speed && !G.holding && !demo && !G.st.over, el = $('nudge'), had = el.contains(document.activeElement);
+    document.body.classList.toggle('nudging', on);
+    if (on === !!el.firstChild) return;
+    el.innerHTML = on ? '<div><span><b>Time is paused.</b> Press Play to see what your work does.</span><button class="nudge-play" data-speed="1">▶ Play</button><button class="nudge-close" data-nudgeclose aria-label="Dismiss">×</button></div>' : '';
+    if (had && !on) $('timebar').querySelector('[data-speed="' + (G.speed || 1) + '"]').focus({ preventScroll: true });
+  }
 
   /* ---------- map: built once, then updated in place ---------- */
   var MAP_LANDMARKS = ['sprague', 'ukl', 'shasta', 'middle', 'trinity', 'lower'];
@@ -188,6 +196,7 @@
       h += '<g class="node" data-node="' + n.id + '" tabindex="0" role="button"><title>' + esc(n.name) + '</title>';
       if (n.lake) {
         h += '<ellipse class="halo" cx="' + n.lake[0] + '" cy="' + n.lake[1] + '" rx="' + (n.lake[2] + 8) + '" ry="' + (n.lake[3] + 8) + '" stroke-width="3"/>';
+        h += '<ellipse class="lakebed" cx="' + n.lake[0] + '" cy="' + n.lake[1] + '" rx="' + n.lake[2] + '" ry="' + n.lake[3] + '"/>';
         h += '<ellipse class="lakefill fillc" cx="' + n.lake[0] + '" cy="' + n.lake[1] + '" rx="' + n.lake[2] + '" ry="' + n.lake[3] + '"/>';
       } else {
         h += '<path class="halo" d="' + d + '" stroke-width="' + (wide + 14) + '"/>';
@@ -238,7 +247,7 @@
       g.setAttribute('aria-label', n.name + ', health ' + Math.round(s.overall) + ', ' + band(Math.round(s.overall)));
       g.setAttribute('aria-pressed', String(selected));
       var f = g.querySelector('.fillc'), r = g.querySelector('.strokec');
-      if (f) f.setAttribute('fill', col); if (r) r.setAttribute('stroke', col);
+      if (f) { f.setAttribute('fill', col); var lv = 0.5 + 0.5 * E.lakeLevel(x); f.setAttribute('rx', n.lake[2] * lv); f.setAttribute('ry', n.lake[3] * lv); } if (r) r.setAttribute('stroke', col);
       var sea = ['chinook', 'coho', 'steelhead', 'lamprey'].filter(function (sp) { return n.species.indexOf(sp) >= 0; });
       var mean = sea.length ? sea.reduce(function (a, sp) { return a + known(n.id, sp); }, 0) / sea.length : 0;
       var eye = $('map').querySelector('[data-eye="' + n.id + '"]'), np = G.st.mon.programs.filter(function (p) { return p.node === n.id; }).length;
@@ -272,8 +281,11 @@
       flood: x.flood, marsh: x.marsh, invasive: x.invasive, salmon: salmon, lamprey: known(n.id, 'lamprey', mode === 'start'), trout: known(n.id, 'redband', mode === 'start'), sucker: known(n.id, 'sucker', mode === 'start'),
       insects: x.insects, wild: x.wild, season: mode === 'start' ? (R.startSeason || 0) : E.when(R, G.st.t).season
     };
+    var low = n.dams.filter(function (d) { return d.removable && !d.reservoir && !d.holdsLake; })[0]; // a dam with no lake of its own
+    view.dam2 = !!low && (!st.dams[low.id] || (mode !== 'start' && !!demo && demo.list.slice(demo.i + 1).some(function (b) { return b.dam === low.id; })));
+    view.lakeDam = n.dams.some(function (d) { return d.holdsLake && !st.dams[d.id]; }); view.lakeLow = Math.round((1 - E.lakeLevel(x)) * 100) / 100;
     var looked = Object.keys(mode === 'start' ? G.st.mon.obs[n.id].first.pop : G.st.mon.obs[n.id].pop).length > 0;
-    var what = lake ? 'A shallow natural lake' : res ? 'Reservoir behind ' + dam.name : x.drained ? 'The river back in its old channel, crossing the drained reservoir bed' : 'Free-flowing river';
+    var what = lake ? (view.lakeLow ? 'What is left of the lake, with no dam or rock sill to hold it' : 'A shallow natural lake, held up by Link River Dam') : res ? 'Reservoir behind ' + dam.name : x.drained ? 'The river back in its old channel, crossing the drained reservoir bed' : 'Free-flowing river';
     var notes = [];
     if (w.pulse > 0.15) notes.push('brown with released mud');
     else if (view.slack && w.A > 0.6) notes.push('blue-green algae bloom');
@@ -302,7 +314,7 @@
     if (type === 'inspect') return null;
     var u = usable(type, G.sel); if (u.ok.length) return null;
     var a = u.list.filter(function (x) { return x.dam && !x.done; })[0] || u.list[0], why = a ? a.why : NOPE[type];
-    if (type === 'remove_dam' && !a && P.byId[G.sel].dams.length) why = 'The dam here is staying: it controls the lake and irrigation supply.';
+    if (type === 'remove_dam' && !a && P.byId[G.sel].dams.length) why = P.byId[G.sel].dams[0].name + ' stays in this version.';
     return { why: why, poor: /^Costs/.test(why) };
   }
   function restoreTip(id) {
@@ -369,7 +381,7 @@
   function undoNote() { var u = topUndo(); return u && (G.mode === 'monitor' ? !G.method : G.tool === 'inspect') ? '<p class="undoline"><button class="undo" data-undo>Undo ' + esc(u.short) + '</button> <span>until the season ends</span></p>' : ''; }
   function undoLast() {
     var u = topUndo(); if (!u) return;
-    G.undo.pop(); NOISE.event('undo');
+    G.undo.pop(); NOISE.event('undo'); if (!topUndo()) G.nudge = false;
     if (u.stopped) { M.resume(G.st, u.stopped); toast(M.METHODS[u.stopped.method].name + ' is running again.', 'mon'); }
     else {
       var r = E.unact(G.st, u.mark, u.cost); if (!r.ok) return toast(r.why, 'warn');
@@ -388,7 +400,7 @@
   }
 
   /* ---------- first-game hints: one at a time, beside the thing they name ---------- */
-  var COACH = { 1: ['coachMap', 'Pick a reach to begin.', 'Click a river or lake on the map.'], 2: ['coachTools', 'Now pick a tool.', 'Or open Monitor to measure the water first.'], 3: ['', 'Use the green button.', 'It does the work on this reach.'], 4: ['coachTop', 'Press Play ▶ to let time run.', 'Nothing in a river is instant.'] };
+  var COACH = { 1: ['coachMap', 'Pick a reach to begin.', 'Click a river or lake on the map.'], 2: ['coachTools', 'Now pick a tool.', 'Or open Monitor to measure the water first.'], 3: ['', 'Use the green button.', 'It does the work on this reach.'] };
   function coachHtml(step) {
     if (G.coach !== step || G.st.over) return '';
     var c = COACH[step], small1 = step === 1 && phone();
@@ -441,7 +453,7 @@
   function startProgram(crew) {
     var r = M.start(G.st, R, G.sel, G.method, crew);
     if (!r.ok) return toast(r.why, 'warn');
-    G.view = 'now'; if (G.coach && G.coach < 4) G.coach = 4;
+    G.view = 'now'; G.coach = 0; G.nudge = !G.speed;
     file(r.result, true); save(); render(); showField(r.result, false);
   }
   function file(res, quiet) { // put a result in the news
@@ -457,12 +469,12 @@
   function showField(res, mini) {
     if (!field) field = window.SimRiverField.create($('fieldCanvas'));
     var m = M.METHODS[res.method]; fieldRes = res;
-    $('field').hidden = false; $('field').className = mini ? 'mini' : ''; $('fieldResult').hidden = true; $('fieldSkip').hidden = mini; G.holding = !mini;
+    $('field').hidden = false; $('field').className = mini ? 'mini' : ''; $('fieldResult').hidden = true; $('fieldSkip').hidden = mini; G.holding = !mini; renderNudge(); document.body.classList.toggle('fieldwork', !mini);
     $('fieldTitle').textContent = m.name + ', ' + res.nodeName + ', ' + res.seasonName.toLowerCase() + ' ' + res.year;
     field.play(res, { mini: mini, still: S.still, view: fieldView(res), onPhase: function (s, ph, secs) { if (!S.still) NOISE.work(res.method, ph, secs, mini); $('fieldStep').textContent = (res.crew === 'vol' ? 'Citizen scientists: ' : '') + s; }, onDone: function () { NOISE.result(mini); if (mini) closeField(); else fieldDone(res); } }); fieldFrom = document.activeElement;
     if (!mini && phone()) $('scenebox').scrollIntoView({ block: 'start' });
   }
-  function closeField() { NOISE.endWork(); if (field) field.stop(); if ($('field').contains(document.activeElement)) (fieldFrom && fieldFrom.isConnected && fieldFrom !== document.body ? fieldFrom : $('sheet').hidden ? $('menuBtn') : $('sheetTitle')).focus({ preventScroll: true }); fieldRes = null; G.holding = false; $('field').hidden = true; $('fieldResult').hidden = true; }
+  function closeField() { NOISE.endWork(); document.body.classList.remove('fieldwork'); if (field) field.stop(); if ($('field').contains(document.activeElement)) (fieldFrom && fieldFrom.isConnected && fieldFrom !== document.body ? fieldFrom : $('sheet').hidden ? $('menuBtn') : $('sheetTitle')).focus({ preventScroll: true }); fieldRes = null; G.holding = false; if (G.st) renderNudge(); $('field').hidden = true; $('fieldResult').hidden = true; }
   function meter(v, e, words) { var lo = E.clamp(v - e) * 100, hi = E.clamp(v + e) * 100; return '<div class="meter"><span class="track"><i class="band" style="left:' + lo + '%;width:' + (hi - lo) + '%"></i><i class="pin" style="left:' + E.clamp(v) * 100 + '%"></i></span><span class="ends"><span>' + words[0] + '</span><span>' + words[1] + '</span></span></div>'; }
   function fieldDone(res) {
     var h = '', m = M.METHODS[res.method], p = G.st.mon.programs.filter(function (q) { return q.id === res.id; })[0], vol = res.crew === 'vol';
@@ -502,9 +514,11 @@
     var u = usable(G.tool, id), n = P.byId[id];
     if (!u.ok.length) { toast(u.list[0] ? u.list[0].why : 'Nothing for this tool to do on ' + n.name + '.', 'warn'); return; }
     if (G.tool === 'remove_dam') {
-      var h = '<h2>Remove a dam</h2><p>' + esc(u.ok[0].desc) + '</p>';
+      var wrecks = u.ok[0].wrecks, h = '<h2>' + (wrecks ? 'Blow up Link River Dam?' : 'Remove a dam') + '</h2>' + (wrecks ? '<p class="warnbox"><b>This will wreck the lake, and it cannot be put back.</b></p><p>Before 1921 a natural rock sill held Upper Klamath Lake up. It was cut away when this dam was built, so now only the dam holds the water.</p><ul><li>The lake falls below its natural level, and its marshes dry out.</li><li>What is left turns hot, green and short of oxygen, and that water flows on down the river.</li><li>The lake\'s two endangered suckers lose their spawning shores.</li><li>Farms lose the water the lake stored for them.</li></ul><p>You can cancel until the season it goes.</p>' : '<p>' + esc(u.ok[0].desc) + '</p>');
+      var nextT = G.st.t + 1, winT = nextT; while (E.when(R, winT).season !== 0) winT++;
+      var name = function (at) { var w = E.when(R, at); return w.seasonName.toLowerCase() + ' ' + w.year; }, soon = name(nextT), winter = name(winT);
       u.ok.forEach(function (a) {
-        h += '<div class="pick"><div class="ah"><b>' + esc(a.label.replace('Remove ', '')) + '</b><span class="cost">' + money(a.cost) + '</span></div><div class="btns"><button class="alt" data-act="remove_dam" data-dam="' + a.dam + '" data-timing="now">Start now</button><button data-act="remove_dam" data-dam="' + a.dam + '" data-timing="winter">Draw down next winter</button></div></div>';
+        h += '<div class="pick"><div class="ah"><b>' + esc(a.label.replace('Remove ', '')) + '</b><span class="cost">' + money(a.cost) + '</span></div><div class="btns">' + (winT === nextT ? '' : '<button class="' + (wrecks ? 'danger' : 'alt') + '" data-act="remove_dam" data-dam="' + a.dam + '" data-timing="now">' + (wrecks ? 'Blow it up' : 'Start now') + ' <small>out in ' + soon + '</small></button>') + '' + (wrecks ? '<button class="danger" ' : '<button ') + 'data-act="remove_dam" data-dam="' + a.dam + '" data-timing="winter">' + (wrecks ? 'Blow it up next winter' : 'Draw down next winter') + ' <small>out in ' + winter + '</small></button></div></div>';
       });
       return modal(h + '<div class="btns"><button class="alt" data-close>Cancel</button></div>');
     }
@@ -516,15 +530,15 @@
     var m = E.mark(G.st, { type: type, node: G.sel, dam: dam }), pop = type === 'hatchery' ? JSON.parse(JSON.stringify(G.st.mon.obs[G.sel].pop)) : null;
     var r = E.act(G.st, R, { type: type, node: G.sel, dam: dam || undefined, timing: timing || undefined });
     if (!r.ok) { toast(r.why, 'warn'); return; }
-    var n = P.byId[G.sel], W = E.when(R, G.st.t), label = E.ACTIONS[type].label;
-    if (type === 'remove_dam') label = 'Removal of ' + n.dams.filter(function (d) { return d.id === dam; })[0].name + ' ordered' + (timing === 'now' ? ', starting now' : ' for next winter');
+    var n = P.byId[G.sel], W = E.when(R, G.st.t), label = E.ACTIONS[type].label, due = type === 'remove_dam' && E.when(R, G.st.pending.filter(function (p) { return p.dam === dam; })[0].at);
+    if (type === 'remove_dam') label = 'Removal of ' + n.dams.filter(function (d) { return d.id === dam; })[0].name + ' ordered. It comes out in ' + due.seasonName.toLowerCase() + ' ' + due.year;
     lastBuy = performance.now();
     if (type === 'hatchery') M.noteRelease(G.st, R, G.sel);
     var text = label + (type === 'remove_dam' ? '.' : ' in ' + n.name + '.');
     var uid = Date.now() + '-' + G.undo.length;
     G.news.unshift({ type: 'act', action: type, node: G.sel, when: W.year, text: text, uid: uid });
     G.undo = G.undo.filter(function (u) { return u.t === G.st.t; }); G.undo.push({ t: G.st.t, mark: m, cost: r.cost, pop: pop, uid: uid, short: (type === 'remove_dam' ? 'dam removal' : E.ACTIONS[type].label.toLowerCase()) + ', ' + money(r.cost) + ' back' });
-    if (G.coach && G.coach < 4) G.coach = 4;
+    G.coach = 0; G.nudge = !G.speed;
     toast(text + '  −' + money(r.cost), 'act');
     scene.event('act'); NOISE.event('act');
     save(); render();
@@ -718,7 +732,7 @@
   function render(snap) {
     var sc = M.estimate(G.st, R), a = document.activeElement, box = a && PANELS.map($).filter(function (p) { return p.contains(a); })[0], sig, nth, tipOn = !$('tip').hidden;
     if (box) { sig = signature(a); nth = focusable(box).filter(function (x) { return signature(x) === sig; }).indexOf(a); }
-    renderTop(sc); renderMap(sc); renderScene(snap); renderTools(); renderDetail(sc); renderNews();
+    renderNudge(); renderTop(sc); renderMap(sc); renderScene(snap); renderTools(); renderDetail(sc); renderNews();
     if (!box || a.isConnected) return;
     var same = focusable(box).filter(function (x) { return signature(x) === sig && !x.disabled; }), to = same[nth] || same[0];
     if (!to) to = !$('sheet').hidden ? $('sheetTitle') : $('tools').querySelector('[aria-pressed="true"]') || $('modes').querySelector('[aria-selected="true"]');
@@ -726,16 +740,69 @@
   }
 
   /* ---------- the clock ---------- */
+  /* A dam coming out is the big moment. Every dam that goes this season gets its
+     own explosion, one after another, and time waits until they are over. In
+     Still view each is a still picture, with a button to play it. */
+  var demo = null, BLAST_SECS = 5;
+  function startBlasts(ids, after) {
+    var list = ids.map(function (id) { var n = R.nodes.filter(function (x) { return x.dams.some(function (d) { return d.id === id; }); })[0], d = n.dams.filter(function (x) { return x.id === id; })[0]; return { node: n.id, dam: id, name: d.name, small: !d.reservoir && !d.holdsLake, lake: !!d.holdsLake }; });
+    list.sort(function (a, b) { return P.order.indexOf(b.node) - P.order.indexOf(a.node) || a.small - b.small; }); // downstream first
+    var here = list.filter(function (b) { return b.node === G.sel; }); // starting where the player is looking
+    demo = { list: here.concat(list.filter(function (b) { return b.node !== G.sel; })), i: -1, after: after, wait: false };
+    if (G.speed > 1) setSpeed(1);
+    closeField(); G.tool = 'inspect'; G.method = null; $('volume').hidden = true;
+    nextBlast();
+  }
+  function nextBlast() {
+    demo.i++; demo.wait = S.still;
+    if (demo.i >= demo.list.length) return endBlasts();
+    var b = demo.list[demo.i]; G.sel = b.node; G.view = 'now';
+    scene.setStill(S.still); render(true); showRiver();
+    fireBlast(b, S.still); blastCard();
+  }
+  function fireBlast(b, freeze) {
+    NOISE.event(freeze ? 'blast-now' : 'blast'); scene.event('blast', { small: b.small, lake: b.lake, freeze: freeze });
+    if (freeze) return;
+    $('scenebox').classList.remove('boom'); void $('scenebox').offsetWidth; $('scenebox').classList.add('boom');
+  }
+  function showRiver() { // bring the river view on screen if it is not
+    var r = $('scenebox').getBoundingClientRect(), top = $('top').getBoundingClientRect().bottom;
+    if (r.top < top - 4 || r.bottom > window.innerHeight + 4) $('scenebox').scrollIntoView({ block: 'start' });
+  }
+  function blastCard() {
+    var b = demo.list[demo.i], n = demo.list.length, last = demo.i === n - 1, el = $('blastcard'), had = el.contains(document.activeElement);
+    el.innerHTML = '<span><b>' + esc(b.name) + ' comes out</b>' + (n > 1 ? ' <small>' + (demo.i + 1) + ' of ' + n + '</small>' : '') + '</span>' +
+      (demo.wait ? '<button data-boomplay class="alt">Play the explosion</button><button data-boomnext>' + (last ? 'Continue' : 'Next dam') + '</button>' : n > 1 ? '<button data-boomskip class="alt">Skip</button>' : '');
+    el.hidden = !demo.wait && n < 2; document.body.classList.toggle('blasting', !el.hidden);
+    if (had && el.querySelector('button')) el.querySelector('button').focus({ preventScroll: true });
+  }
+  /* quiet: something else is taking over, so do not bring up what was to follow */
+  function endBlasts(quiet) {
+    if (!demo) return;
+    var after = demo.after, played = demo.i >= 0 && !S.still, el = $('blastcard'), had = el.contains(document.activeElement);
+    demo = null; el.hidden = true; el.innerHTML = ''; document.body.classList.remove('blasting');
+    if (S.still) { scene.setStill(true); scene.clear(); }
+    G.acc = 0; save(); render(S.still);
+    if (played && scene.camera && G.view === 'now') scene.camera('angle');
+    if (had) $('timebar').querySelector('[data-speed="' + (G.speed || 1) + '"]').focus({ preventScroll: true });
+    if (after && !quiet) after();
+  }
+  function watchBlast() {
+    if (!demo || demo.wait || !$('modal').hidden) return;
+    var age = scene.blastAge(); if (age !== null && age < BLAST_SECS) return;
+    if (S.still) { demo.wait = true; scene.setStill(true); fireStill(); blastCard(); } else nextBlast();
+  }
+  function fireStill() { scene.clear(); render(true); scene.event('blast', { small: demo.list[demo.i].small, lake: demo.list[demo.i].lake, freeze: true }); }
+
   function tick() {
-    G.undo = [];
-    var ev = E.step(G.st, R), W = E.when(R, G.st.t), win = false, boom = null;
-    ev = ev.filter(function (x) { return x.type !== 'return' && x.type !== 'lost'; }); // found out by monitoring, not by magic
+    endBlasts(true); G.undo = [];
+    var was = Object.keys(G.st.dams), ev = E.step(G.st, R), W = E.when(R, G.st.t), win = false, out = [];
+    ev = ev.filter(function (x) { return x.type !== 'return' && (x.type !== 'lost' || E.lakeLost(G.st, R, x.node)); }); // found out by monitoring, not by magic
     var got = M.step(G.st, R);
     ev.forEach(function (x) {
       x.when = W.year; if (x.type === 'win') win = true;
       if (x.type !== 'end') { G.news.unshift(x); toast(x.text, x.type, x.node); }
       if (x.type === 'fishkill' && x.node === G.sel) scene.event('fishkill');
-      if (x.type === 'dam' && x.node && !boom) boom = x.node;
     });
     if (got.reviewed) { var rv = 'The five-year basin review is out: rough estimates for every reach.'; G.news.unshift({ type: 'mon', when: W.year, text: rv }); toast(rv, 'mon'); }
     // surveys are news each time; instruments only once a year, in summer
@@ -747,19 +814,18 @@
       if (G.yearSnap) { var rep = M.report(G.st, R, G.yearSnap, now, 5); rep.year = W.year - 1; G.reports[rep.year] = rep; }
       G.yearSnap = now;
     }
-    // a dam coming out is the big moment: go and watch it
-    var jump = boom && (boom !== G.sel || G.view !== 'now');
-    if (boom) { G.sel = boom; G.view = 'now'; if (G.speed > 1) setSpeed(1); }
-    save(); render(jump);
-    if (boom) { NOISE.event(S.still ? 'blast-now' : 'blast'); if (phone()) $('scenebox').scrollIntoView({ block: 'start' });
-      if (!S.still) { scene.event('blast'); $('scenebox').classList.remove('boom'); void $('scenebox').offsetWidth; $('scenebox').classList.add('boom'); } }
-    if (mini && !S.still && !boom && !win && !G.st.over && G.speed === 1 && $('field').hidden) showField(mini, true);
+    out = Object.keys(G.st.dams).filter(function (id) { return was.indexOf(id) < 0; });
+    save();
+    if (out.length) { if (win || G.st.over) setSpeed(0); return startBlasts(out, win || G.st.over ? showSummary : null); }
+    render();
+    if (mini && !S.still && !win && !G.st.over && G.speed === 1 && $('field').hidden) showField(mini, true);
     if (win || G.st.over) { closeField(); setSpeed(0); showSummary(); }
   }
   var lastT = 0;
   function loop(now) {
     var dt = Math.min(0.1, (now - lastT) / 1000 || 0); lastT = now;
-    if (G.st && G.speed && !G.holding && $('modal').hidden && !document.hidden && !G.st.over) {
+    watchBlast();
+    if (G.st && G.speed && !G.holding && !demo && $('modal').hidden && !document.hidden && !G.st.over) {
       G.acc += dt;
       if (G.acc >= DUR[G.speed]) { G.acc = 0; tick(); }
     }
@@ -1042,11 +1108,16 @@
 
   /* ---------- input ---------- */
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],[data-learn],[data-playfilm],[data-undo],[data-more],[data-untool],[data-canceldam],[data-still],[data-sound],[data-mute],[data-setting],[data-showmap],[data-coachskip],#menuBtn,#scene');
+    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],[data-learn],[data-boomplay],[data-boomnext],[data-boomskip],[data-nudgeclose],[data-playfilm],[data-undo],[data-more],[data-untool],[data-canceldam],[data-still],[data-sound],[data-mute],[data-setting],[data-showmap],[data-coachskip],#menuBtn,#scene');
     if (!t && ev.target.closest('#map')) t = nearestReach(ev);
     if (!t) return;
     if (t.matches('g.node') && ev.detail) t = nearestReach(ev) || t;
     var byKey = ev.detail === 0; // pressed from the keyboard or by assistive technology
+    if (t.dataset.boomnext !== undefined) return nextBlast();
+    if (t.dataset.boomskip !== undefined) return endBlasts();
+    if (t.dataset.boomplay !== undefined) { demo.wait = false; scene.setStill(false); scene.clear(); render(true); fireBlast(demo.list[demo.i], false); return blastCard(); }
+    if (demo && !t.matches('[data-speed],[data-cam],[data-sound],[data-mute],[data-boomplay],#scene')) endBlasts(true); // the player has moved on
+    if (t.dataset.nudgeclose !== undefined) { G.nudge = false; return renderNudge(); }
     if (t.dataset.playfilm !== undefined) { var pf = $('modalBody').querySelector('.film').play(); if (pf) pf.catch(function () { /* the error message covers it */ }); return; }
     if (t.dataset.undo !== undefined) return undoLast();
     if (t.dataset.more !== undefined) { G.more = !more(); return render(); }
@@ -1139,7 +1210,7 @@
       return;
     }
     if (ev.key === 'Escape' && !$('tip').hidden) { $('tip').hidden = true; return; }
-    if (ev.key === 'Escape') { if (!$('modal').hidden) closeModal(); else if (!$('splash').hidden) closeSplash(); else if (!$('field').hidden) closeField(); else if (!$('sheet').hidden) $('sheet').querySelector('[data-untool]').click(); }
+    if (ev.key === 'Escape') { if (!$('modal').hidden) closeModal(); else if (!$('splash').hidden) closeSplash(); else if (demo) endBlasts(); else if (!$('field').hidden) closeField(); else if (!$('sheet').hidden) $('sheet').querySelector('[data-untool]').click(); }
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('g.node')) { ev.preventDefault(); ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); return; }
     if (S.keys && ev.key === ' ' && !dialog && (ev.target === document.body || ev.target.id === 'scene' || (ev.target.closest && ev.target.closest('#timebar')))) { ev.preventDefault(); setSpeed(G.speed ? 0 : (G.lastSpeed || 1)); }
     if (S.keys && !dialog && ['1', '2', '3'].indexOf(ev.key) >= 0 && ev.target === document.body) setSpeed(+ev.key);
