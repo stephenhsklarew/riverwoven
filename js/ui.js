@@ -100,7 +100,7 @@
   function newGame() {
     G.st = E.newGame(R, (Date.now() ^ (Math.random() * 1e9)) >>> 0);
     M.ensure(G.st, R);
-    G.news = []; G.reports = {}; G.openYears = {}; G.refused = null; G.undo = []; G.coach = 1; G.view = 'now'; G.sel = 'irongate'; G.tool = 'inspect'; G.mode = 'restore'; G.method = null; G.speed = 0; G.acc = 0; closeField();
+    G.news = []; G.reports = {}; G.openYears = {}; G.refused = null; G.undo = []; G.coach = 1; G.nudge = false; G.view = 'now'; G.sel = 'irongate'; G.tool = 'inspect'; G.mode = 'restore'; G.method = null; G.speed = 0; G.acc = 0; closeField();
     G.yearSnap = E.snapshot(G.st, R);
     save(); render(true);
   }
@@ -156,7 +156,15 @@
       b.setAttribute('aria-pressed', String(+b.dataset.speed === G.speed)); b.disabled = G.st.over;
     });
   }
-  function setSpeed(s) { if (G.st.over) s = 0; G.speed = s; if (s) G.lastSpeed = s; if (!s) G.acc = 0; renderSpeed(); if (s && G.coach === 4) coach(0); }
+  function setSpeed(s) { if (G.st.over) s = 0; G.speed = s; if (s) G.lastSpeed = s; if (!s) G.acc = 0; renderSpeed(); if (s) G.nudge = false; renderNudge(); }
+  /* Work done while time is stopped changes nothing yet: say so, beside Play. */
+  function renderNudge() {
+    var on = !!G.nudge && !G.speed && !G.holding && !G.st.over, el = $('nudge'), had = el.contains(document.activeElement);
+    document.body.classList.toggle('nudging', on);
+    if (on === !!el.firstChild) return;
+    el.innerHTML = on ? '<div><span><b>Time is paused.</b> Press Play to see what your work does.</span><button class="nudge-play" data-speed="1">▶ Play</button><button class="nudge-close" data-nudgeclose aria-label="Dismiss">×</button></div>' : '';
+    if (had && !on) $('timebar').querySelector('[data-speed="' + (G.speed || 1) + '"]').focus({ preventScroll: true });
+  }
 
   /* ---------- map: built once, then updated in place ---------- */
   var MAP_LANDMARKS = ['sprague', 'ukl', 'shasta', 'middle', 'trinity', 'lower'];
@@ -369,7 +377,7 @@
   function undoNote() { var u = topUndo(); return u && (G.mode === 'monitor' ? !G.method : G.tool === 'inspect') ? '<p class="undoline"><button class="undo" data-undo>Undo ' + esc(u.short) + '</button> <span>until the season ends</span></p>' : ''; }
   function undoLast() {
     var u = topUndo(); if (!u) return;
-    G.undo.pop(); NOISE.event('undo');
+    G.undo.pop(); NOISE.event('undo'); if (!topUndo()) G.nudge = false;
     if (u.stopped) { M.resume(G.st, u.stopped); toast(M.METHODS[u.stopped.method].name + ' is running again.', 'mon'); }
     else {
       var r = E.unact(G.st, u.mark, u.cost); if (!r.ok) return toast(r.why, 'warn');
@@ -388,7 +396,7 @@
   }
 
   /* ---------- first-game hints: one at a time, beside the thing they name ---------- */
-  var COACH = { 1: ['coachMap', 'Pick a reach to begin.', 'Click a river or lake on the map.'], 2: ['coachTools', 'Now pick a tool.', 'Or open Monitor to measure the water first.'], 3: ['', 'Use the green button.', 'It does the work on this reach.'], 4: ['coachTop', 'Press Play ▶ to let time run.', 'Nothing in a river is instant.'] };
+  var COACH = { 1: ['coachMap', 'Pick a reach to begin.', 'Click a river or lake on the map.'], 2: ['coachTools', 'Now pick a tool.', 'Or open Monitor to measure the water first.'], 3: ['', 'Use the green button.', 'It does the work on this reach.'] };
   function coachHtml(step) {
     if (G.coach !== step || G.st.over) return '';
     var c = COACH[step], small1 = step === 1 && phone();
@@ -441,7 +449,7 @@
   function startProgram(crew) {
     var r = M.start(G.st, R, G.sel, G.method, crew);
     if (!r.ok) return toast(r.why, 'warn');
-    G.view = 'now'; if (G.coach && G.coach < 4) G.coach = 4;
+    G.view = 'now'; G.coach = 0; G.nudge = !G.speed;
     file(r.result, true); save(); render(); showField(r.result, false);
   }
   function file(res, quiet) { // put a result in the news
@@ -457,12 +465,12 @@
   function showField(res, mini) {
     if (!field) field = window.SimRiverField.create($('fieldCanvas'));
     var m = M.METHODS[res.method]; fieldRes = res;
-    $('field').hidden = false; $('field').className = mini ? 'mini' : ''; $('fieldResult').hidden = true; $('fieldSkip').hidden = mini; G.holding = !mini;
+    $('field').hidden = false; $('field').className = mini ? 'mini' : ''; $('fieldResult').hidden = true; $('fieldSkip').hidden = mini; G.holding = !mini; renderNudge(); document.body.classList.toggle('fieldwork', !mini);
     $('fieldTitle').textContent = m.name + ', ' + res.nodeName + ', ' + res.seasonName.toLowerCase() + ' ' + res.year;
     field.play(res, { mini: mini, still: S.still, view: fieldView(res), onPhase: function (s, ph, secs) { if (!S.still) NOISE.work(res.method, ph, secs, mini); $('fieldStep').textContent = (res.crew === 'vol' ? 'Citizen scientists: ' : '') + s; }, onDone: function () { NOISE.result(mini); if (mini) closeField(); else fieldDone(res); } }); fieldFrom = document.activeElement;
     if (!mini && phone()) $('scenebox').scrollIntoView({ block: 'start' });
   }
-  function closeField() { NOISE.endWork(); if (field) field.stop(); if ($('field').contains(document.activeElement)) (fieldFrom && fieldFrom.isConnected && fieldFrom !== document.body ? fieldFrom : $('sheet').hidden ? $('menuBtn') : $('sheetTitle')).focus({ preventScroll: true }); fieldRes = null; G.holding = false; $('field').hidden = true; $('fieldResult').hidden = true; }
+  function closeField() { NOISE.endWork(); document.body.classList.remove('fieldwork'); if (field) field.stop(); if ($('field').contains(document.activeElement)) (fieldFrom && fieldFrom.isConnected && fieldFrom !== document.body ? fieldFrom : $('sheet').hidden ? $('menuBtn') : $('sheetTitle')).focus({ preventScroll: true }); fieldRes = null; G.holding = false; if (G.st) renderNudge(); $('field').hidden = true; $('fieldResult').hidden = true; }
   function meter(v, e, words) { var lo = E.clamp(v - e) * 100, hi = E.clamp(v + e) * 100; return '<div class="meter"><span class="track"><i class="band" style="left:' + lo + '%;width:' + (hi - lo) + '%"></i><i class="pin" style="left:' + E.clamp(v) * 100 + '%"></i></span><span class="ends"><span>' + words[0] + '</span><span>' + words[1] + '</span></span></div>'; }
   function fieldDone(res) {
     var h = '', m = M.METHODS[res.method], p = G.st.mon.programs.filter(function (q) { return q.id === res.id; })[0], vol = res.crew === 'vol';
@@ -524,7 +532,7 @@
     var uid = Date.now() + '-' + G.undo.length;
     G.news.unshift({ type: 'act', action: type, node: G.sel, when: W.year, text: text, uid: uid });
     G.undo = G.undo.filter(function (u) { return u.t === G.st.t; }); G.undo.push({ t: G.st.t, mark: m, cost: r.cost, pop: pop, uid: uid, short: (type === 'remove_dam' ? 'dam removal' : E.ACTIONS[type].label.toLowerCase()) + ', ' + money(r.cost) + ' back' });
-    if (G.coach && G.coach < 4) G.coach = 4;
+    G.coach = 0; G.nudge = !G.speed;
     toast(text + '  −' + money(r.cost), 'act');
     scene.event('act'); NOISE.event('act');
     save(); render();
@@ -718,7 +726,7 @@
   function render(snap) {
     var sc = M.estimate(G.st, R), a = document.activeElement, box = a && PANELS.map($).filter(function (p) { return p.contains(a); })[0], sig, nth, tipOn = !$('tip').hidden;
     if (box) { sig = signature(a); nth = focusable(box).filter(function (x) { return signature(x) === sig; }).indexOf(a); }
-    renderTop(sc); renderMap(sc); renderScene(snap); renderTools(); renderDetail(sc); renderNews();
+    renderNudge(); renderTop(sc); renderMap(sc); renderScene(snap); renderTools(); renderDetail(sc); renderNews();
     if (!box || a.isConnected) return;
     var same = focusable(box).filter(function (x) { return signature(x) === sig && !x.disabled; }), to = same[nth] || same[0];
     if (!to) to = !$('sheet').hidden ? $('sheetTitle') : $('tools').querySelector('[aria-pressed="true"]') || $('modes').querySelector('[aria-selected="true"]');
@@ -1042,11 +1050,12 @@
 
   /* ---------- input ---------- */
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],[data-learn],[data-playfilm],[data-undo],[data-more],[data-untool],[data-canceldam],[data-still],[data-sound],[data-mute],[data-setting],[data-showmap],[data-coachskip],#menuBtn,#scene');
+    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],[data-learn],[data-nudgeclose],[data-playfilm],[data-undo],[data-more],[data-untool],[data-canceldam],[data-still],[data-sound],[data-mute],[data-setting],[data-showmap],[data-coachskip],#menuBtn,#scene');
     if (!t && ev.target.closest('#map')) t = nearestReach(ev);
     if (!t) return;
     if (t.matches('g.node') && ev.detail) t = nearestReach(ev) || t;
     var byKey = ev.detail === 0; // pressed from the keyboard or by assistive technology
+    if (t.dataset.nudgeclose !== undefined) { G.nudge = false; return renderNudge(); }
     if (t.dataset.playfilm !== undefined) { var pf = $('modalBody').querySelector('.film').play(); if (pf) pf.catch(function () { /* the error message covers it */ }); return; }
     if (t.dataset.undo !== undefined) return undoLast();
     if (t.dataset.more !== undefined) { G.more = !more(); return render(); }
