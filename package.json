@@ -1,7 +1,7 @@
 {
   "name": "simriver",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A river restoration sim, starting with the Klamath",
   "scripts": {
     "test": "node --test",
