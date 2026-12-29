@@ -770,11 +770,12 @@
   /* ---------- modals ---------- */
   var inMenu = false, modalTrigger;
   function modal(html, variant) {
+    endFilm();
     var card = $('modalCard'), body = $('modalBody');
     if ($('modal').hidden) modalTrigger = document.activeElement;
     var menuHome = variant === 'menu';
     card.classList.toggle('menu-home', menuHome);
-    card.classList.toggle('dialog-compact', variant === 'compact');
+    card.classList.toggle('dialog-compact', variant === 'compact'); card.classList.toggle('dialog-film', variant === 'film');
     body.innerHTML = menuHome ? html : '<header class="dialog-header"><div class="dialog-heading">' +
       (inMenu ? '<button class="menu-back" data-open="menu">← Back to menu</button>' : '') +
       '</div><button class="menu-close" data-close aria-label="Close dialog">×</button></header><div class="dialog-content">' + html + '</div>';
@@ -790,8 +791,9 @@
     initialFocus.focus({ preventScroll: true });
   }
   /* While a dialog is open nothing behind it can be reached. */
-  function behind(off) { ['top', 'stage', 'side'].forEach(function (id) { $(id).inert = off; }); document.querySelector('.foot').inert = off; }
+  function behind(off) { ['top', 'stage', 'side'].forEach(function (id) { $(id).inert = off; }); $('splash').inert = !$('modal').hidden; document.querySelector('.foot').inert = off; }
   function closeModal() {
+    endFilm();
     $('modal').hidden = true; behind(!$('splash').hidden);
     if (inMenu) { inMenu = false; $('menuBtn').focus({ preventScroll: true }); }
     else if (modalTrigger && modalTrigger.isConnected) modalTrigger.focus({ preventScroll: true });
@@ -808,13 +810,35 @@
     h += '<div class="real"><b>On the real Klamath</b><p>' + esc(l.real) + '</p></div>';
     modal(h + '<div class="btns"><button class="alt" data-learn="' + next.id + '">Next: ' + esc(next.name) + '</button><button data-close>Back to the river</button></div>');
   }
+  /* The how-to-play film, made from the real game by tools/howto. */
+  var FILM = 'video/how-to-play.mp4', FILM_POSTER = 'video/how-to-play.webp';
+  function filmHtml(auto) {
+    return '<div class="filmbox"><video class="film"' + (auto ? ' controls' : '') + ' playsinline preload="none" poster="' + FILM_POSTER + '" src="' + FILM + '"' + (auto ? ' data-auto' : '') + ' aria-label="How to play, a video of about a minute and a half with captions"></video>' + (auto ? '' : '<button class="filmplay" data-playfilm><svg viewBox="0 0 12 12" width="18" height="18" aria-hidden="true"><path d="M2 1l9 5-9 5z" fill="currentColor"/></svg>Watch how to play <small>1½ min</small></button>') + '</div>';
+  }
+  /* The game's own river goes quiet while the film plays; the film uses the player's volume. */
+  function wireFilm() {
+    var v = $('modalBody').querySelector('.film'); if (!v) return;
+    v.volume = S.vol / 100; v.muted = S.mute || !S.vol;
+    v.addEventListener('play', function () { NOISE.set(0, true); v.controls = true; var b = v.parentNode.querySelector('.filmplay'); if (b) { if (document.activeElement === b) v.focus({ preventScroll: true }); b.remove(); } });
+    ['pause', 'ended'].forEach(function (e) { v.addEventListener(e, applySound); });
+    v.addEventListener('error', function () { var p = document.createElement('p'); p.className = 'note'; p.textContent = 'The video could not be played here. The steps are written below.'; v.parentNode.replaceWith(p); applySound(); });
+    if (v.dataset.auto !== undefined) { var go = v.play(); if (go) go.catch(function () { /* the player can press play */ }); }
+  }
+  function endFilm() { var v = $('modalBody').querySelector('.film'); if (v && !v.paused) { v.pause(); applySound(); } }
+  function showFilm() {
+    modal('<h2>How to play</h2>' + filmHtml(true) +
+      '<details class="steps-text"><summary>Read the steps instead</summary><ol><li>Pick a stretch of river on the map. See its scores, and what holds each one down.</li><li>Monitor first. Send a crew to find out what lives here, so you have a result to compare with later ones.</li><li>Restore. Pick a tool, then press Apply. Save up for the big jobs, like removing a dam.</li><li>Press Play to let time run. Trees and fish take years. Compare with ' + R.startYear + ' any time.</li><li>Each winter, River News says what changed and why.</li><li>Reach all three targets by ' + (R.startYear + R.years) + '. At the end, see how close you came to the best plan.</li></ol></details>' +
+      '<div class="btns"><button data-close>Done</button></div>', 'film');
+    wireFilm();
+  }
   function showIntro() {
-    modal('<h2>Restore the Klamath</h2>' +
+    modal('<h2>Restore the Klamath</h2>' + filmHtml(false) +
       '<p>It is the summer of 2000. Four hydroelectric dams block the river, Upper Klamath Lake turns green every summer, and salmon have not been above Iron Gate since 1962.</p>' +
       '<p>You have ' + R.years + ' years. Bring back the river\'s <b>natural form</b>, its <b>water quality</b> and its <b>native community</b>.</p>' +
       '<ol><li><b>Pick a reach</b> on the map. Drag the river view to spin it, or look from above.</li><li><b>Monitor.</b> You can see mud, algae and trees from the bank, but not the oxygen or who swims below. Send a crew to find out. Each program has its own yearly cost, repeats by itself, and is paid from a separate monitoring budget.</li><li><b>Restore.</b> Pick a tool and press Apply. Measure first, so you can show what your work did.</li><li><b>Let time run.</b> Scores are shown as a likely range that narrows as you measure more. Each winter you get a report on what the evidence shows.</li></ol>' +
       '<p class="note">Water flows downhill: what you fix upstream reaches everything below it. And nothing is instant. Trees take years to give shade, and fish return over generations.</p>' +
       '<div class="btns"><button data-close>' + (G.coach === 1 ? 'Start' : 'Back to the river') + '</button></div>');
+    wireFilm();
   }
   function showReal() {
     modal('<h2>How real is this?</h2>' +
@@ -924,7 +948,7 @@
     h += '<p class="over">Game over, ' + E.when(R, st.t).year + '</p><h2>' + title + '</h2><p class="lead">' + (st.won ? 'You met all three targets in <b>' + st.wonAt + '</b>, ' + (st.wonAt - R.startYear) + ' years in.' : met ? 'You met ' + met + ' of the 3 targets.' : 'None of the 3 targets was met.') + '</p>';
     h += '<div class="versus"><div class="vs you"><span>Your river</span><b style="color:' + bright(me.basin.overall) + '">' + Math.round(me.basin.overall) + '</b><small>overall health in ' + (R.startYear + R.years) + '</small></div><div class="vs best" id="bestBox"></div></div>';
     h += '<div id="verdict"></div><div id="splashRows"></div>';
-    h += '<div class="btns"><button class="alt" data-splashclose>Look at the river</button><button class="big" data-open="newyes">Start a new game</button></div>';
+    h += '<div class="btns"><button class="alt" data-open="film">How to play</button><button class="alt" data-splashclose>Look at the river</button><button class="big" data-open="newyes">Start a new game</button></div>';
     h += '<div id="splashPlan"></div>';
     h += '<p class="fine">Your game had ' + kinds.wet + ' wet, ' + kinds.normal + ' average, ' + kinds.dry + ' dry and ' + kinds.drought + ' drought years. Left alone, the river would have ended at ' + Math.round(c.nothing) + '. These are the true scores, from a survey of every reach.</p>';
     $('splashBody').innerHTML = h; inMenu = false; $('modal').hidden = true; $('splash').hidden = false; behind(true); document.body.classList.add('covered'); $('splash').scrollTop = 0; $('splashBody').querySelector('.big').focus({ preventScroll: true });
@@ -1018,11 +1042,12 @@
 
   /* ---------- input ---------- */
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],[data-learn],[data-undo],[data-more],[data-untool],[data-canceldam],[data-still],[data-sound],[data-mute],[data-setting],[data-showmap],[data-coachskip],#menuBtn,#scene');
+    var t = ev.target.closest('[data-node],[data-act],[data-speed],[data-tool],[data-info],[data-open],[data-close],[data-view],[data-apply],[data-cam],[data-mode],[data-method],[data-start],[data-watch],[data-stop],[data-measure],[data-fieldskip],[data-fieldclose],[data-splashclose],[data-learn],[data-playfilm],[data-undo],[data-more],[data-untool],[data-canceldam],[data-still],[data-sound],[data-mute],[data-setting],[data-showmap],[data-coachskip],#menuBtn,#scene');
     if (!t && ev.target.closest('#map')) t = nearestReach(ev);
     if (!t) return;
     if (t.matches('g.node') && ev.detail) t = nearestReach(ev) || t;
     var byKey = ev.detail === 0; // pressed from the keyboard or by assistive technology
+    if (t.dataset.playfilm !== undefined) { var pf = $('modalBody').querySelector('.film').play(); if (pf) pf.catch(function () { /* the error message covers it */ }); return; }
     if (t.dataset.undo !== undefined) return undoLast();
     if (t.dataset.more !== undefined) { G.more = !more(); return render(); }
     if (t.dataset.untool !== undefined) { var from = G.mode === 'monitor' ? '[data-method="' + G.method + '"]' : '[data-tool="' + G.tool + '"]'; if (G.mode === 'monitor') G.method = null; else G.tool = 'inspect'; render(); quiet = true; $('tools').querySelector(from).focus({ preventScroll: true }); quiet = false; return; }
@@ -1043,11 +1068,12 @@
       if (o === 'menu') return showMenu();
       if (o === 'releases') return showReleaseNotes();
       if (o === 'intro') return showIntro();
+      if (o === 'film') return showFilm();
       if (o === 'real') return showReal();
       if (o === 'settings') return showSettings();
       if (o === 'summary') return showSummary();
       if (o === 'new') return showNewConfirm();
-      if (o === 'newyes') { searching++; inMenu = false; $('modal').hidden = true; closeSplash(); modalTrigger = null; newGame(); return showIntro(); }
+      if (o === 'newyes') { searching++; inMenu = false; $('modal').hidden = true; endFilm(); closeSplash(); modalTrigger = null; newGame(); return showIntro(); }
     }
     if (t.dataset.info) return showInfo(t.dataset.info, t.dataset.why);
     if (t.dataset.speed) return setSpeed(+t.dataset.speed);
@@ -1097,7 +1123,7 @@
     if (ev.key === 'Escape' && !$('volume').hidden) { $('volume').hidden = true; $('soundBtn').setAttribute('aria-expanded', 'false'); $('soundBtn').focus(); return; }
     var dialog = !$('modal').hidden ? $('modalCard') : !$('splash').hidden ? $('splash') : null;
     if (ev.key === 'Tab' && dialog) {
-      var controls = dialog.querySelectorAll('button:not(:disabled):not([tabindex="-1"]), a[href], summary, input');
+      var controls = dialog.querySelectorAll('button:not(:disabled):not([tabindex="-1"]), a[href], summary, input, video');
       var current = Array.prototype.indexOf.call(controls, document.activeElement);
       if (controls.length && (current === -1 || current === (ev.shiftKey ? 0 : controls.length - 1))) {
         ev.preventDefault(); controls[ev.shiftKey ? controls.length - 1 : 0].focus();
@@ -1113,7 +1139,7 @@
       return;
     }
     if (ev.key === 'Escape' && !$('tip').hidden) { $('tip').hidden = true; return; }
-    if (ev.key === 'Escape') { if (!$('splash').hidden) closeSplash(); else if (!$('modal').hidden) closeModal(); else if (!$('field').hidden) closeField(); else if (!$('sheet').hidden) $('sheet').querySelector('[data-untool]').click(); }
+    if (ev.key === 'Escape') { if (!$('modal').hidden) closeModal(); else if (!$('splash').hidden) closeSplash(); else if (!$('field').hidden) closeField(); else if (!$('sheet').hidden) $('sheet').querySelector('[data-untool]').click(); }
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('g.node')) { ev.preventDefault(); ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); return; }
     if (S.keys && ev.key === ' ' && !dialog && (ev.target === document.body || ev.target.id === 'scene' || (ev.target.closest && ev.target.closest('#timebar')))) { ev.preventDefault(); setSpeed(G.speed ? 0 : (G.lastSpeed || 1)); }
     if (S.keys && !dialog && ['1', '2', '3'].indexOf(ev.key) >= 0 && ev.target === document.body) setSpeed(+ev.key);
