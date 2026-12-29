@@ -99,7 +99,7 @@
   function slack(st, river, id) {
     var n = prepare(river).byId[id];
     if (n.type === 'lake') return 1;
-    return n.dams.some(function (dm) { return dm.reservoir && !damOpen(st, dm); }) ? 1 : 0;
+    return n.dams.some(function (dm) { return dm.reservoir && !damOpen(st, dm); }) ? 1 : n.sluggish || 0;
   }
   function reservoir(st, river, id) {
     var n = prepare(river).byId[id];
@@ -109,7 +109,7 @@
   function access(st, river, id) {
     var P = prepare(river), a = 1;
     [id].concat(P.downPath[id]).forEach(function (nid) {
-      P.byId[nid].dams.forEach(function (dm) { if (!damOpen(st, dm)) a *= dm.pass; });
+      P.byId[nid].dams.forEach(function (dm) { if (!dm.upper && !damOpen(st, dm)) a *= dm.pass; });
     });
     return a;
   }
@@ -277,7 +277,7 @@
     conn: 'Fish passage', free: 'Free-flowing water', flow: 'Natural flow', sed: 'Sediment movement', flood: 'Floodplain and marsh',
     temp: 'Temperature', oxygen: 'Dissolved oxygen', algae: 'Nutrients and algae', turb: 'Clarity',
     fish: 'Native fish', plants: 'Native plants', insects: 'Aquatic insects', wildlife: 'Wildlife',
-    invasive: 'Non-native species', hatch: 'Hatchery fish', fixed: 'Dams that stay'
+    invasive: 'Non-native species', hatch: 'Hatchery fish', fixed: 'Dams at the head of the river'
   };
 
   function nodeScore(st, river, id) {
@@ -299,7 +299,9 @@
       });
       sc[k] = tot;
     });
-    if (n.fixedImpair) { sc.form -= n.fixedImpair * 100; lost.push({ pillar: 'form', part: 'fixed', name: PART_NAMES.fixed, lost: n.fixedImpair * 100, value: 0 }); }
+    var up = n.dams.reduce(function (s, d) { return s + (d.upper && !damOpen(st, d) ? d.impair : 0); }, 0);
+    if (up) { sc.form -= up * 100; lost.push({ pillar: 'form', part: 'fixed', name: PART_NAMES.fixed, lost: up * 100, value: 0 }); }
+    else if (n.dams.some(function (d) { return d.upper; })) lost.push({ pillar: 'form', part: 'fixed', name: PART_NAMES.fixed, lost: 0, value: 1 });
     sc.life -= 10 * x.invasive + 8 * x.hatch;
     lost.push({ pillar: 'life', part: 'invasive', name: PART_NAMES.invasive, lost: 10 * x.invasive, value: 1 - x.invasive });
     if (x.hatch > 0.02) lost.push({ pillar: 'life', part: 'hatch', name: PART_NAMES.hatch, lost: 8 * x.hatch, value: 1 - x.hatch });
@@ -370,6 +372,13 @@
         ev.push({ type: 'dam', node: pd.node, dam: dam.id, text: dam.name + ' is gone, and nothing holds ' + n.name + ' any more. A wave of green, muddy water is heading down the river.' });
         return false;
       }
+      if (dam.upper) {
+        if (dam.exports) x.diversion = Math.min(x.diversion, n.diversion * 0.15);
+        if (dam.flood) x.flush = 2;
+        ev.push({ type: 'dam', node: pd.node, dam: dam.id, text: dam.name + ' is out. ' + (dam.flood ? 'The great lake behind it is pouring down the ' + n.name + ' in one long, muddy flood.' : 'The tunnel to the Sacramento valley is dry, and that water stays in the ' + n.name + '.') });
+        return false;
+      }
+      if (n.sluggish && x.marsh !== null) x.marsh *= 0.6; // the lower water leaves some of the fringe dry
       if (dam.reservoir) {
         x.drained = 1; x.riparian *= 0.3; x.ripT = Math.max(0.35, x.riparian);
         x.invasive = Math.max(x.invasive, 0.6);
@@ -380,6 +389,7 @@
     // slow changes on the land
     river.nodes.forEach(function (n) {
       var x = st.nodes[n.id];
+      if (x.flush && !lakeLost(st, river, n.id)) x.flush--;
       if (lakeLost(st, river, n.id)) {
         var was = lakeLevel(x); x.level = was + (LAKE_FLOOR - was) * 0.45; x.flush = was > 0.6 ? 1 : 0; x.marsh += (x.marshT - x.marsh) * 0.25;
         if (was >= 0.45 && x.level < 0.45) ev.push({ type: 'bloom', node: n.id, text: n.name + ' has shrunk back from its shore. The marshes and the spawning beds of the suckers are dry mud, and what water is left is shallow and hot.' });
@@ -439,10 +449,10 @@
       if (!dm.removable) return;
       var gone = damOpen(st, dm), queued = st.pending.some(function (p) { return p.dam === dm.id; });
       add('remove_dam', {
-        dam: dm.id, label: 'Remove ' + dm.name, cost: dm.cost, timing: true, wrecks: !!dm.holdsLake,
+        dam: dm.id, label: 'Remove ' + dm.name, cost: dm.cost, timing: true, wrecks: !!dm.holdsLake, stands: !!dm.stands,
         enabled: !gone && !queued, why: gone ? 'Removed in ' + st.dams[dm.id] + '.' : queued ? 'Drawdown is scheduled.' : '',
         done: gone,
-        desc: dm.holdsLake ? 'This dam is all that holds Upper Klamath Lake up. Blow it up and the lake falls, its marshes dry out, and hot green water runs down the river. It cannot be put back.' : 'Opens the river to fish and ends the reservoir. The mud behind the dam goes downstream first. Draw down in winter, when flows are high and few fish are in the river, or start now.'
+        desc: dm.holdsLake ? 'This dam is all that holds Upper Klamath Lake up. Blow it up and the lake falls, its marshes dry out, and hot green water runs down the river. It cannot be put back.' : dm.flood ? 'One of the tallest dams in California, holding a very large lake. Taking it out sends a flood of water and mud down the river, then gives back its gravel and its natural floods. Fish still cannot get past while Lewiston Dam stands below it.' : dm.exports ? 'Opens the upper river to fish and ends the tunnel that sends its water to the Sacramento valley. Farms and cities there lose that water.' : n.sluggish ? 'Lets this reach run lower and faster. The ground is flat and the green water still arrives from the lake, so the gain is modest, and the farm canals lose the level they draw from.' : 'Opens the river to fish and ends the reservoir. The mud behind the dam goes downstream first. Draw down in winter, when flows are high and few fish are in the river, or start now.'
       });
     });
     if (n.diversion > 0 && !lakeLost(st, river, id)) {
@@ -569,6 +579,7 @@
       case 'conn': return up ? 'A dam that blocked the way is gone, so fish coming up from the ocean can reach this water.' : 'Fish passage got worse.';
       case 'free': return 'The reservoir has drained and the river is flowing in its own channel again.';
       case 'flow': return ra.diversion < rb.diversion - 0.01 ? 'More water is being left in the river.' : up ? 'A wetter year: less of the river was taken for irrigation.' : 'In a dry year a bigger share of the river is taken for irrigation.';
+      case 'fixed': return 'With the dam at its head gone, the river has its upper reaches, gravel and floods back.';
       case 'sed': return 'With the dam gone, sand and gravel move down the river again and rebuild bars and spawning beds.';
       case 'flood': if (!up && ra.level < rb.level) return 'With no dam to hold it, the lake has drawn back and left its marshes dry.'; return 'Reconnected floodplain and marsh are filling in.';
       case 'temp':

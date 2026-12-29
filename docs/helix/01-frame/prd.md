@@ -295,6 +295,8 @@ Rules in [FEAT-002](features/FEAT-002-monitoring.md).
   ([FEAT-008](features/FEAT-008-dam-explosions.md)).
 - **FR-47** — The player can destroy the dam that holds up Upper Klamath Lake
   and see the harm it does ([FEAT-009](features/FEAT-009-destroying-the-lake-dam.md)).
+- **FR-48** — Every dam in the game can be removed, each with its own result
+  ([FEAT-010](features/FEAT-010-every-dam.md)).
 
 ### Subsystem: Data model and RiverSignal readiness
 
@@ -309,7 +311,7 @@ Rules in [FEAT-002](features/FEAT-002-monitoring.md).
 
 | Requirement | Scenario | Input | Expected Output |
 |-------------|----------|-------|-----------------|
-| P0-1, FR-1 | Open a new game | None | Map shows all 16 nodes connected in the right order; four removable dams marked |
+| P0-1, FR-1 | Open a new game | None | Map shows all 16 nodes connected in the right order; all eight dams marked |
 | P0-2, FR-5 | Remove Iron Gate, run 10 years | Select Iron Gate reach before and after | River view changes from reservoir to flowing channel with vegetated banks |
 | P0-3, FR-8 | Restore marsh at Upper Klamath Lake only, run 10 years | Compare with a game where nothing is done | Nutrient and algae gauges are better in every mainstem node below the lake; tributary nodes unchanged |
 | FR-9 | Do nothing for 40 years | None | No ocean-migrating salmon in any node above Iron Gate |

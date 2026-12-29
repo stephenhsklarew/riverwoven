@@ -19,7 +19,11 @@
  *   internal  nutrient released from lake-bed mud each summer (lakes)
  *   diversion 0..1 share of water taken out for irrigation or export
  *   invasive  0..1 non-native species pressure
- *   dams      barriers at the downstream end of the node
+ *   dams      barriers at the downstream end of the node. low: a small dam with no
+ *             lake of its own. upper: stands at the head of the node, so it does not
+ *             bar the way in, but takes `impair` off natural form while it stands.
+ *             exports: its tunnel takes the diverted water. stands: still there today
+ *   sluggish  0..1 how still the water stays with no dam: flat ground
  *   species   native fish that belong here
  */
 (function (root, factory) {
@@ -53,7 +57,7 @@
     {
       id: 'ukl', name: 'Upper Klamath Lake', type: 'lake', down: 'keno', q: 2, tNat: 22, w: 1.5,
       riparian: 0.5, flood: null, marsh: 0.2, runoff: 0.5, agLoad: 0.2, nNat: 0.15, internal: 0.9, diversion: 0.25, divThrough: true, invasive: 0.5,
-      dams: [{ id: 'link', name: 'Link River Dam', pass: 0.85, removable: true, holdsLake: true, reservoir: false, traps: false, cost: 30, sediment: 0.5 }],
+      dams: [{ id: 'link', name: 'Link River Dam', pass: 0.85, removable: true, holdsLake: true, stands: true, reservoir: false, traps: false, cost: 30, sediment: 0.5 }],
       species: ['sucker', 'redband', 'chinook', 'steelhead'],
       blurb: 'Large, shallow and naturally rich. With its marshes drained it turns green every summer, and the bloom feeds the whole river below.',
       lake: [826, 86, 30, 40], path: [[812, 52], [826, 86], [846, 70], [826, 86], [818, 128]], label: [786, 92, 'end']
@@ -68,9 +72,9 @@
     {
       id: 'keno', name: 'Link River to Keno', type: 'main', down: 'boyle', q: 0.5, tNat: 21, w: 1,
       riparian: 0.35, flood: 0.15, marsh: 0.1, runoff: 0.9, agLoad: 0.5, nNat: 0.15, diversion: 0, invasive: 0.5,
-      dams: [{ id: 'keno', name: 'Keno Dam', pass: 0.85, removable: false, reservoir: true, traps: false }],
-      species: ['sucker', 'redband', 'chinook', 'steelhead'],
-      blurb: 'A slow impounded reach below the lake. In summer its oxygen can fall close to zero. Keno Dam stays in this version.',
+      dams: [{ id: 'keno', name: 'Keno Dam', pass: 0.85, removable: true, stands: true, reservoir: true, traps: false, cost: 60, sediment: 0.3 }],
+      species: ['sucker', 'redband', 'chinook', 'steelhead'], sluggish: 0.6,
+      blurb: 'A slow impounded reach below the lake, held level by Keno Dam for the farm canals. In summer its oxygen can fall close to zero.',
       path: [[818, 128], [822, 152], [800, 176], [776, 196]], label: [792, 154, 'end']
     },
     {
@@ -86,7 +90,7 @@
       riparian: 0.45, flood: 0.2, marsh: null, runoff: 0, agLoad: 0, nNat: 0.05, diversion: 0, invasive: 0.55,
       dams: [
         { id: 'copco1', name: 'Copco No. 1 Dam', pass: 0, removable: true, reservoir: true, traps: true, cost: 110, sediment: 0.8 },
-        { id: 'copco2', name: 'Copco No. 2 Dam', pass: 0, removable: true, reservoir: false, traps: false, cost: 40, sediment: 0.05 }
+        { id: 'copco2', name: 'Copco No. 2 Dam', pass: 0, removable: true, low: true, reservoir: false, traps: false, cost: 40, sediment: 0.05 }
       ],
       species: ['redband', 'chinook', 'coho', 'steelhead', 'lamprey'],
       blurb: 'Two dams, neither with a fish ladder. The reservoir behind Copco No. 1 has been collecting mud since 1918.',
@@ -137,9 +141,12 @@
     },
     {
       id: 'trinity', name: 'Trinity River', type: 'trib', down: 'lower', q: 50, tNat: 17, w: 1,
-      riparian: 0.55, flood: 0.35, marsh: null, runoff: 0.15, agLoad: 0.05, nNat: 0.05, diversion: 0.5, invasive: 0.2, fixedImpair: 0.12,
-      dams: [], species: ALL,
-      blurb: 'The largest tributary. Trinity and Lewiston dams stay in this version; much of its water is sent to the Sacramento valley.',
+      riparian: 0.55, flood: 0.35, marsh: null, runoff: 0.15, agLoad: 0.05, nNat: 0.05, diversion: 0.5, invasive: 0.2,
+      dams: [
+        { id: 'lewiston', name: 'Lewiston Dam', pass: 0, upper: true, impair: 0.05, exports: true, removable: true, low: true, stands: true, reservoir: false, traps: false, cost: 70, sediment: 0.1 },
+        { id: 'trinity', name: 'Trinity Dam', pass: 0, upper: true, impair: 0.07, flood: true, removable: true, stands: true, reservoir: false, traps: false, cost: 400, sediment: 6 }
+      ], species: ALL,
+      blurb: 'The largest tributary. Trinity and Lewiston dams cut off its upper reaches, and a tunnel at Lewiston sends much of its water to the Sacramento valley.',
       path: [[340, 668], [300, 610], [252, 548], [192, 470]], label: [352, 628]
     },
     {
