@@ -10,7 +10,7 @@
   var DUR = [Infinity, 6, 2.2, 0.7]; // seconds per season at each speed
   var TOOLS = [
     { id: 'inspect', icon: '🔍', name: 'Look' },
-    { id: 'remove_dam', icon: '⛏️', name: 'Remove dam', cost: '30–150' },
+    { id: 'remove_dam', icon: '⛏️', name: 'Remove dam', cost: '30–400' },
     { id: 'env_flow', icon: '💧', name: 'Return water' },
     { id: 'plant', icon: '🌳', name: 'Plant banks' },
     { id: 'floodplain', icon: '🏞️', name: 'Floodplain' },
@@ -72,7 +72,7 @@
     wildlife: ['Wildlife', 'Beaver, river otter and osprey. Beaver need streamside trees and wet ground; otter and osprey need fish.'],
     invasive: ['Non-native species', 'Yellow perch, bass and fathead minnow in the water; weeds on bare ground. They eat or crowd out natives, and they do best in the warm still water and disturbed soil that dams and clearing create.'],
     hatch: ['Hatchery fish', 'Hatchery salmon fill a river quickly, but they interbreed with wild fish and weaken the traits that let wild fish survive here. The effect fades over about 12 years after releases stop.'],
-    fixed: ['Dams that stay', 'Some dams upstream are not removable in this version, and they hold this score down.'],
+    fixed: ['Dams at the head of the river', 'Trinity and Lewiston dams stand near the top of the Trinity River. Fish cannot pass them, they hold back gravel and natural floods, and Lewiston sends water out of the basin.'],
     gT: ['Water temperature', 'This season\'s water temperature. Salmon and trout are stressed above about 20 °C (68 °F) and begin to die above about 24 °C (75 °F).'],
     gDO: ['Dissolved oxygen', 'This season\'s oxygen in the water. Above 7 mg/L is healthy; below 5 is stressful; below 3 kills fish.'],
     gN: ['Nutrients', 'Phosphorus in the water this season. It is not harmful by itself, but it is what algae feed on.'],
@@ -212,7 +212,7 @@
     });
     R.nodes.forEach(function (n) {
       n.dams.forEach(function (dm, i) {
-        var a = n.path[n.path.length - 2], b = n.path[n.path.length - 1], t = 1 - i * 0.45;
+        var a = n.path[dm.upper ? 0 : n.path.length - 2], b = n.path[dm.upper ? 1 : n.path.length - 1], t = dm.upper ? (dm.low ? 0.5 : 0.12) : 1 - i * 0.45;
         var x = lerp(a[0], b[0], t), y = lerp(a[1], b[1], t), ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI + 90;
         h += '<g transform="translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') rotate(' + ang.toFixed(0) + ')" class="dam' + (dm.removable ? '' : ' fixed') + '" data-dam="' + dm.id + '"><title>' + esc(dm.name) + '</title><rect x="-15" y="-4" width="30" height="8" rx="1.5"/></g>';
       });
@@ -281,7 +281,7 @@
       flood: x.flood, marsh: x.marsh, invasive: x.invasive, salmon: salmon, lamprey: known(n.id, 'lamprey', mode === 'start'), trout: known(n.id, 'redband', mode === 'start'), sucker: known(n.id, 'sucker', mode === 'start'),
       insects: x.insects, wild: x.wild, season: mode === 'start' ? (R.startSeason || 0) : E.when(R, G.st.t).season
     };
-    var low = n.dams.filter(function (d) { return d.removable && !d.reservoir && !d.holdsLake; })[0]; // a dam with no lake of its own
+    var low = n.dams.filter(function (d) { return d.low && !d.upper; })[0]; // a dam with no lake of its own
     view.dam2 = !!low && (!st.dams[low.id] || (mode !== 'start' && !!demo && demo.list.slice(demo.i + 1).some(function (b) { return b.dam === low.id; })));
     view.lakeDam = n.dams.some(function (d) { return d.holdsLake && !st.dams[d.id]; }); view.lakeLow = Math.round((1 - E.lakeLevel(x)) * 100) / 100;
     var looked = Object.keys(mode === 'start' ? G.st.mon.obs[n.id].first.pop : G.st.mon.obs[n.id].pop).length > 0;
@@ -314,7 +314,6 @@
     if (type === 'inspect') return null;
     var u = usable(type, G.sel); if (u.ok.length) return null;
     var a = u.list.filter(function (x) { return x.dam && !x.done; })[0] || u.list[0], why = a ? a.why : NOPE[type];
-    if (type === 'remove_dam' && !a && P.byId[G.sel].dams.length) why = P.byId[G.sel].dams[0].name + ' stays in this version.';
     return { why: why, poor: /^Costs/.test(why) };
   }
   function restoreTip(id) {
@@ -350,7 +349,7 @@
   function sheetHead(icon, title) { return '<div class="sheet-head"><h3 id="sheetTitle" tabindex="-1"><span aria-hidden="true">' + icon + '</span> ' + esc(title) + '</h3><button class="sheet-close" data-untool aria-label="Close ' + esc(title) + '">×</button></div>'; }
   function restoreSheet(n) {
     var u = usable(G.tool, G.sel), a = u.ok[0] || u.list[0], t = TOOLS.filter(function (x) { return x.id === G.tool; })[0], les = L.LESSONS[G.tool], old = G.view === 'start', can = u.ok.length && !G.st.over && !old;
-    var h = sheetHead(t.icon, a ? a.label.replace(/^Remove .*/, 'Remove dam') : t.name) + '<div class="sheet-body" tabindex="0" role="group" aria-label="What it does"><p>' + (a ? esc(a.desc) : '') + '</p>' +
+    var h = sheetHead(t.icon, a ? a.label.replace(/^Remove .*/, 'Remove dam') : t.name) + '<div class="sheet-body" tabindex="0" role="group" aria-label="What it does"><p>' + (a ? esc(u.ok.length > 1 && u.ok[0].desc !== u.ok[1].desc ? u.ok.map(function (x) { return x.label.replace('Remove ', ''); }).join(' and ') + ' both stand here. Press Apply to see what each would do, and choose.' : a.desc) : '') + '</p>' +
       '<div class="facts" id="facts"' + (more() ? '' : ' hidden') + '><div><b>Helps</b> ' + esc(les.helps) + '</div><div><b>How long</b> ' + esc(les.time) + '</div><div><b>Watch out</b> ' + esc(les.watch) + '</div></div>' + pendingDams(n) + '</div>';
     var why = old ? 'Switch to Now to work on the river.' : u.ok.length ? '' : (blocked(G.tool) || {}).why || '', last = topUndo();
     return h + '<div class="sheet-foot">' + coachHtml(3) + '<button class="undo more" data-more aria-expanded="' + more() + '" aria-controls="facts">' + (more() ? 'Less' : 'More') + '</button>' + (why ? '<span class="no">' + esc(why) + '</span>' : '') + (last ? '<button class="undo" data-undo>Undo ' + esc(last.short) + '</button>' : '') +
@@ -514,11 +513,11 @@
     var u = usable(G.tool, id), n = P.byId[id];
     if (!u.ok.length) { toast(u.list[0] ? u.list[0].why : 'Nothing for this tool to do on ' + n.name + '.', 'warn'); return; }
     if (G.tool === 'remove_dam') {
-      var wrecks = u.ok[0].wrecks, h = '<h2>' + (wrecks ? 'Blow up Link River Dam?' : 'Remove a dam') + '</h2>' + (wrecks ? '<p class="warnbox"><b>This will wreck the lake, and it cannot be put back.</b></p><p>Before 1921 a natural rock sill held Upper Klamath Lake up. It was cut away when this dam was built, so now only the dam holds the water.</p><ul><li>The lake falls below its natural level, and its marshes dry out.</li><li>What is left turns hot, green and short of oxygen, and that water flows on down the river.</li><li>The lake\'s two endangered suckers lose their spawning shores.</li><li>Farms lose the water the lake stored for them.</li></ul><p>You can cancel until the season it goes.</p>' : '<p>' + esc(u.ok[0].desc) + '</p>');
+      var wrecks = u.ok[0].wrecks, h = '<h2>' + (wrecks ? 'Blow up Link River Dam?' : u.ok.length > 1 ? 'Remove a dam' : 'Remove ' + u.ok[0].label.replace('Remove ', '')) + '</h2>' + (wrecks ? '<p class="warnbox"><b>This will wreck the lake, and it cannot be put back.</b></p><p>Before 1921 a natural rock sill held Upper Klamath Lake up. It was cut away when this dam was built, so now only the dam holds the water.</p><ul><li>The lake falls below its natural level, and its marshes dry out.</li><li>What is left turns hot, green and short of oxygen, and that water flows on down the river.</li><li>The lake\'s two endangered suckers lose their spawning shores.</li><li>Farms lose the water the lake stored for them.</li></ul><p>You can cancel until the season it goes.</p>' : u.ok.every(function (a) { return a.desc === u.ok[0].desc; }) ? '<p>' + esc(u.ok[0].desc) + '</p>' : '') + (u.ok.some(function (a) { return a.stands; }) ? '<p class="note">In real life ' + (u.ok.length > 1 ? 'these dams are' : 'this dam is') + ' still standing.</p>' : '');
       var nextT = G.st.t + 1, winT = nextT; while (E.when(R, winT).season !== 0) winT++;
       var name = function (at) { var w = E.when(R, at); return w.seasonName.toLowerCase() + ' ' + w.year; }, soon = name(nextT), winter = name(winT);
       u.ok.forEach(function (a) {
-        h += '<div class="pick"><div class="ah"><b>' + esc(a.label.replace('Remove ', '')) + '</b><span class="cost">' + money(a.cost) + '</span></div><div class="btns">' + (winT === nextT ? '' : '<button class="' + (wrecks ? 'danger' : 'alt') + '" data-act="remove_dam" data-dam="' + a.dam + '" data-timing="now">' + (wrecks ? 'Blow it up' : 'Start now') + ' <small>out in ' + soon + '</small></button>') + '' + (wrecks ? '<button class="danger" ' : '<button ') + 'data-act="remove_dam" data-dam="' + a.dam + '" data-timing="winter">' + (wrecks ? 'Blow it up next winter' : 'Draw down next winter') + ' <small>out in ' + winter + '</small></button></div></div>';
+        h += '<div class="pick"><div class="ah"><b>' + esc(a.label.replace('Remove ', '')) + '</b><span class="cost">' + money(a.cost) + '</span></div>' + (u.ok.length > 1 && a.desc !== u.ok[u.ok[0] === a ? 1 : 0].desc ? '<p>' + esc(a.desc) + '</p>' : '') + '<div class="btns">' + (winT === nextT ? '' : '<button class="' + (wrecks ? 'danger' : 'alt') + '" data-act="remove_dam" data-dam="' + a.dam + '" data-timing="now">' + (wrecks ? 'Blow it up' : 'Start now') + ' <small>out in ' + soon + '</small></button>') + '' + (wrecks ? '<button class="danger" ' : '<button ') + 'data-act="remove_dam" data-dam="' + a.dam + '" data-timing="winter">' + (wrecks ? 'Blow it up next winter' : 'Draw down next winter') + ' <small>out in ' + winter + '</small></button></div></div>';
       });
       return modal(h + '<div class="btns"><button class="alt" data-close>Cancel</button></div>');
     }
@@ -743,9 +742,9 @@
   /* A dam coming out is the big moment. Every dam that goes this season gets its
      own explosion, one after another, and time waits until they are over. In
      Still view each is a still picture, with a button to play it. */
-  var demo = null, BLAST_SECS = 5;
+  var demo = null, BLAST_SECS = 5, BLAST_MAX = 12000; // a slow device draws it slowly; never hold the game longer than this
   function startBlasts(ids, after) {
-    var list = ids.map(function (id) { var n = R.nodes.filter(function (x) { return x.dams.some(function (d) { return d.id === id; }); })[0], d = n.dams.filter(function (x) { return x.id === id; })[0]; return { node: n.id, dam: id, name: d.name, small: !d.reservoir && !d.holdsLake, lake: !!d.holdsLake }; });
+    var list = ids.map(function (id) { var n = R.nodes.filter(function (x) { return x.dams.some(function (d) { return d.id === id; }); })[0], d = n.dams.filter(function (x) { return x.id === id; })[0]; return { node: n.id, dam: id, name: d.name, small: !!d.low, lake: !!d.holdsLake }; });
     list.sort(function (a, b) { return P.order.indexOf(b.node) - P.order.indexOf(a.node) || a.small - b.small; }); // downstream first
     var here = list.filter(function (b) { return b.node === G.sel; }); // starting where the player is looking
     demo = { list: here.concat(list.filter(function (b) { return b.node !== G.sel; })), i: -1, after: after, wait: false };
@@ -762,6 +761,7 @@
   }
   function fireBlast(b, freeze) {
     NOISE.event(freeze ? 'blast-now' : 'blast'); scene.event('blast', { small: b.small, lake: b.lake, freeze: freeze });
+    demo.from = performance.now();
     if (freeze) return;
     $('scenebox').classList.remove('boom'); void $('scenebox').offsetWidth; $('scenebox').classList.add('boom');
   }
@@ -789,7 +789,7 @@
   }
   function watchBlast() {
     if (!demo || demo.wait || !$('modal').hidden) return;
-    var age = scene.blastAge(); if (age !== null && age < BLAST_SECS) return;
+    var age = scene.blastAge(); if (age !== null && age < BLAST_SECS && performance.now() - demo.from < BLAST_MAX) return;
     if (S.still) { demo.wait = true; scene.setStill(true); fireStill(); blastCard(); } else nextBlast();
   }
   function fireStill() { scene.clear(); render(true); scene.event('blast', { small: demo.list[demo.i].small, lake: demo.list[demo.i].lake, freeze: true }); }

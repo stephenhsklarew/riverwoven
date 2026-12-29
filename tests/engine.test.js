@@ -47,14 +47,15 @@ const DAMS_FIRST = [DAMS[0], ...times(2, [['marsh', 'ukl']]), ...times(2, [['pla
 const UPPER_BASIN_FIRST = [...times(2, all('marsh', ['ukl', 'wood'])), ...all('runoff', FARMED), ...times(2, all('plant', TRIBS)),
   ...times(2, all('env_flow', ['shasta', 'scott', 'trinity'])), DAMS[0], ...times(2, [['plant', 'irongate']]), DAMS[1], DAMS[2], ...times(2, [['plant', 'copco']]), DAMS[3], ...times(2, [['plant', 'boyle']]), ...REST];
 
-test('a new game has 16 connected nodes and five removable dams (FR-1)', () => {
+test('a new game has 16 connected nodes and every dam can be removed (FR-1)', () => {
   const P = E.prepare(R);
   assert.strictEqual(R.nodes.length, 16);
   assert.strictEqual(R.nodes.filter((n) => n.down === null).length, 1);
   R.nodes.forEach((n) => { if (n.down) assert.ok(P.byId[n.down], n.id + ' flows into a real node'); });
   assert.deepStrictEqual(P.downPath.sprague, ['williamson', 'ukl', 'keno', 'boyle', 'copco', 'irongate', 'ig_shasta', 'middle', 'lower']);
   const removable = [].concat(...R.nodes.map((n) => n.dams.filter((d) => d.removable).map((d) => d.id)));
-  assert.deepStrictEqual(removable.sort(), ['boyle', 'copco1', 'copco2', 'irongate', 'link']);
+  assert.deepStrictEqual(removable.sort(), ['boyle', 'copco1', 'copco2', 'irongate', 'keno', 'lewiston', 'link', 'trinity']);
+  R.nodes.forEach((n) => n.dams.forEach((d) => assert.ok(d.removable && d.cost > 0, d.id)));
 });
 
 test('removing Iron Gate turns its reservoir into a planted, flowing reach (FR-5)', () => {
@@ -258,4 +259,19 @@ test('destroying Link River Dam wrecks the lake and the river below it (LAKE-1 t
     const marsh = E.actionsFor(b, R, 'ukl').find((x) => x.type === 'marsh');
     assert.strictEqual(marsh.enabled, false);
   }
+});
+
+test('Keno, Lewiston and Trinity dams can go, and each has its own result (DAM-1 to DAM-4)', () => {
+  const after = (node, dam, steps) => { const a = E.newGame(R, 42), b = E.newGame(R, 42); b.budget = 600; assert.ok(E.act(b, R, { type: 'remove_dam', node, dam, timing: 'winter' }).ok); for (let t = 0; t < steps; t++) { E.step(a, R); E.step(b, R); } return [E.nodeScore(a, R, node), E.nodeScore(b, R, node), a, b]; };
+  let [a, b, A, B] = after('keno', 'keno', 40);
+  const gain = b.annual.DOmin - a.annual.DOmin;
+  assert.ok(gain > 1 && gain < 3, 'oxygen up by about 2 mg/L, not transformed: ' + gain);
+  assert.ok(E.nodeScore(B, R, 'irongate').water - E.nodeScore(A, R, 'irongate').water < 6, 'little change below');
+  [a, b, A, B] = after('trinity', 'lewiston', 40);
+  assert.ok(B.nodes.trinity.diversion < 0.1 && b.water > a.water + 3 && b.life > a.life + 3, 'the exported water stays');
+  [a, b] = after('trinity', 'trinity', 4);
+  assert.ok(b.water < a.water - 25, 'the flood wrecks the river at first');
+  [a, b] = after('trinity', 'trinity', 40);
+  assert.ok(Math.abs(b.water - a.water) < 4 && b.form > a.form + 5, 'then it recovers');
+  assert.strictEqual(E.access(B, R, 'trinity'), 1, 'dams at the head never barred the way in');
 });
