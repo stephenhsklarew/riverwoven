@@ -8,7 +8,7 @@
   var T = window.THREE, TAU = Math.PI * 2;
   var VALLEY = [[0, 150], [130, 168], [225, 248], [300, 330], [365, 392], [555, 392], [620, 330], [680, 262], [705, 256], [750, 254], [775, 254], [835, 254], [860, 250], [890, 248], [1000, 185]];
   var LAKE = [[0, 205], [90, 225], [220, 300], [420, 345], [600, 345], [780, 300], [910, 225], [1000, 205]];
-  var RES = 11, LAKE_L = 5.5, ZD = 16, HX = 50, HZ = 35, BASE = -15;
+  var RES = 11, LAKE_L = 5.5, ZD = 16, Z2 = 28, HX = 50, HZ = 35, BASE = -15;
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function mix(a, b, t) { t = clamp(t, 0, 1); return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]; }
@@ -194,6 +194,8 @@
       for (var i = 0; i < 5; i++) { var g = new T.Mesh(new T.BoxGeometry(3, 7, 0.6), new T.MeshPhongMaterial({ color: 0x5c6064 })); g.position.set(-12 + i * 6, 6, 2.1); dam.add(g); }
       dam.children.forEach(function (m) { m.castShadow = m.receiveShadow = true; }); dam.position.z = ZD; scene.add(dam);
     })();
+    /* A second, lower dam just downstream, with no lake of its own (Copco No. 2). */
+    var dam2 = new T.Mesh(new T.BoxGeometry(HX * 2 - 2, 14, 2.6), concrete); dam2.position.set(0, -4.6, Z2); dam2.castShadow = dam2.receiveShadow = true; dam2.visible = false; scene.add(dam2);
     var charges = [];
     for (var ci = 0; ci < 6; ci++) { var ch1 = new T.Mesh(new T.SphereGeometry(0.9, 8, 6), new T.MeshBasicMaterial({ color: 0xff3020 })); ch1.position.set(-30 + ci * 12, 2 + (ci % 2) * 5, ZD - 2.4); ch1.visible = false; scene.add(ch1); charges.push(ch1); }
 
@@ -457,13 +459,14 @@
     /* ----- demolition ----- */
     var blast = null, chunks = [], puffs = [], chunkG = new T.DodecahedronGeometry(1, 0), puffG = new T.IcosahedronGeometry(1, 1);
     function detonate() {
-      var i, m;
-      for (i = 0; i < 80; i++) { m = new T.Mesh(chunkG, concrete); var s = rr(0.6, 2.4); m.scale.set(s, s * rr(0.5, 1), s * rr(0.6, 1.2)); m.position.set(rr(-HX + 4, HX - 4), rr(-8, 11), ZD + rr(-2, 2)); m.castShadow = true; scene.add(m); var a = rr(0, TAU), up = rr(14, 46), out = rr(4, 26); chunks.push({ m: m, vx: Math.cos(a) * out * 0.6 + m.position.x * 0.12, vy: up, vz: Math.sin(a) * out, r: [rr(-6, 6), rr(-6, 6), rr(-6, 6)], life: rr(3, 5.5), wet: false }); }
-      for (i = 0; i < 46; i++) { m = new T.Mesh(puffG, new T.MeshBasicMaterial({ color: i % 3 ? 0xffa030 : 0xfff0b0, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false })); m.position.set(rr(-36, 36), rr(-4, 12), ZD + rr(-3, 3)); m.scale.setScalar(rr(2, 5)); scene.add(m); puffs.push({ m: m, fire: true, vx: rr(-10, 10), vy: rr(4, 26), vz: rr(-12, 12), grow: rr(5, 12), life: rr(0.5, 1.3), max: 1.3 }); }
-      for (i = 0; i < 40; i++) { m = new T.Mesh(puffG, new T.MeshPhongMaterial({ color: i % 2 ? 0x55514c : 0x8a857c, transparent: true, opacity: 0.8, flatShading: true, depthWrite: false })); m.position.set(rr(-40, 40), rr(-6, 12), ZD + rr(-5, 5)); m.scale.setScalar(rr(2.5, 5)); scene.add(m); puffs.push({ m: m, vx: rr(-3, 3), vy: rr(5, 13), vz: rr(-4, 4), grow: rr(1.5, 3.2), life: rr(3, 6.5), max: 6.5 }); }
-      for (i = 0; i < 200; i++) sprayP.push({ x: rr(-HX + 4, HX - 4), y: c.level, z: ZD + rr(-6, 3), vx: rr(-6, 6), vy: rr(10, 44), vz: rr(-14, 22), life: rr(0.8, 2.2) });
+      var i, m, low = blast.small, Z = low ? Z2 : ZD, K = low ? 0.5 : 1; // Z: which dam, K: how big
+      for (i = 0; i < 80 * K; i++) { m = new T.Mesh(chunkG, concrete); var s = rr(0.6, 2.4); m.scale.set(s, s * rr(0.5, 1), s * rr(0.6, 1.2)); m.position.set(rr(-HX + 4, HX - 4), rr(-8, low ? 2 : 11), Z + rr(-2, 2)); m.castShadow = true; scene.add(m); var a = rr(0, TAU), up = rr(14, 46) * (low ? 0.72 : 1), out = rr(4, 26); chunks.push({ m: m, vx: Math.cos(a) * out * 0.6 + m.position.x * 0.12, vy: up, vz: Math.sin(a) * out, r: [rr(-6, 6), rr(-6, 6), rr(-6, 6)], life: rr(3, 5.5), wet: false }); }
+      for (i = 0; i < 46 * K; i++) { m = new T.Mesh(puffG, new T.MeshBasicMaterial({ color: i % 3 ? 0xffa030 : 0xfff0b0, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false })); m.position.set(rr(-36, 36), rr(-6, low ? 3 : 12), Z + rr(-3, 3)); m.scale.setScalar(rr(2, 5)); scene.add(m); puffs.push({ m: m, fire: true, vx: rr(-10, 10), vy: rr(4, 26), vz: rr(-12, 12), grow: rr(5, 12), life: rr(0.5, 1.3), max: 1.3 }); }
+      for (i = 0; i < 40 * K; i++) { m = new T.Mesh(puffG, new T.MeshPhongMaterial({ color: i % 2 ? 0x55514c : 0x8a857c, transparent: true, opacity: 0.8, flatShading: true, depthWrite: false })); m.position.set(rr(-40, 40), rr(-6, low ? 3 : 12), Z + rr(-5, 5)); m.scale.setScalar(rr(2.5, 5)); scene.add(m); puffs.push({ m: m, vx: rr(-3, 3), vy: rr(5, 13), vz: rr(-4, 4), grow: rr(1.5, 3.2), life: rr(3, 6.5), max: 6.5 }); }
+      for (i = 0; i < 200 * K; i++) sprayP.push({ x: rr(-HX + 4, HX - 4), y: low ? c.down : c.level, z: Z + rr(-6, 3), vx: rr(-6, 6), vy: rr(10, 44), vz: rr(-14, 22), life: rr(0.8, 2.2) });
       fish.forEach(function (f) { f.flee = 3; });
-      c.dam = 0; flashLight.intensity = 9;
+      if (!low) c.dam = 0;
+      flashLight.position.z = Z; flashLight.intensity = low ? 5 : 9;
     }
     function endBlast() {
       blast = null; charges.forEach(function (m) { m.visible = false; }); flashLight.intensity = 0; sprayP = [];
@@ -473,10 +476,10 @@
       var i;
       if (blast) {
         var before = blast.t; blast.t += dt;
-        if (blast.t < 1.2) { c.dam = 1; c.level = RES; var on = Math.floor(blast.t * (4 + blast.t * 9)) % 2 === 0; charges.forEach(function (m) { m.visible = true; m.scale.setScalar(on ? 1.5 : 0.7); }); }
+        if (blast.t < 1.2) { if (!blast.small) { c.dam = 1; c.level = RES; } var on = Math.floor(blast.t * (4 + blast.t * 9)) % 2 === 0; charges.forEach(function (m) { m.visible = true; m.scale.setScalar(on ? 1.5 : 0.7); }); }
         else charges.forEach(function (m) { m.visible = false; });
         if (before < 1.2 && blast.t >= 1.2) detonate();
-        if (blast.t > 1.2 && blast.t < 5.5) { c.level += (c.down - c.level) * (1 - Math.exp(-dt * 0.9)); for (i = 0; i < 3; i++) if (sprayP.length < 250) sprayP.push({ x: rr(-18, 18) + meander(ZD), y: c.level, z: ZD + rr(-1, 6), vx: rr(-4, 4), vy: rr(4, 16), vz: rr(4, 20), life: rr(0.5, 1.2) }); }
+        if (!blast.small && blast.t > 1.2 && blast.t < 5.5) { c.level += (c.down - c.level) * (1 - Math.exp(-dt * 0.9)); for (i = 0; i < 3; i++) if (sprayP.length < 250) sprayP.push({ x: rr(-18, 18) + meander(ZD), y: c.level, z: ZD + rr(-1, 6), vx: rr(-4, 4), vy: rr(4, 16), vz: rr(4, 20), life: rr(0.5, 1.2) }); }
         if (blast.t > 10) blast = null;
       }
       flashLight.intensity *= Math.exp(-dt * 3.5);
@@ -514,10 +517,15 @@
       if (!userMoved || wasRes !== v.res) { camera('angle'); cs.th = cs.tth; cs.ph = cs.tph; }
     }
     function waterTarget() { return mix(mix([70, 140, 180], [104, 146, 50], v.A * (v.slack ? 0.95 : 0.55)), [150, 108, 62], clamp(v.turb + v.pulse * 0.8, 0, 1)); }
-    function event(name) {
-      if (!v || still) return;
+    function event(name, o) {
+      if (!v || (still && !(o && o.freeze))) return;
       if (name === 'fishkill') fish.forEach(function (f) { if (f.k === 'salmon' && Math.random() < 0.6) f.dead = 0.01; });
-      if (name === 'blast' && !v.lake) { blast = { t: 0 }; c.dam = 1; c.level = RES; faceKey = ''; camera('angle'); cs.tth = Math.PI + 0.75; cs.tph = 0.42; cs.th = cs.tth; cs.ph = cs.tph; }
+      if (name === 'blast' && !v.lake) {
+        var low = !!(o && o.small); endBlast(); blast = { t: 0, small: low }; if (!low) { c.dam = 1; c.level = RES; } faceKey = '';
+        charges.forEach(function (m, k) { m.position.y = low ? -2 + k % 2 * 2.6 : 2 + k % 2 * 5; m.position.z = low ? Z2 + 1.6 : ZD - 2.4; });
+        if (still) settle = 34; // the picture stops just after the charge goes off
+        camera('angle'); cs.tth = low ? 0.62 : Math.PI + 0.75; cs.tph = 0.42; cs.th = cs.tth; cs.ph = cs.tph;
+      }
     }
     function poke() { fish.forEach(function (f) { f.flee = 1.4; if (f.k !== 'salmon' && f.k !== 'lamprey') f.dir = -f.dir; }); }
 
@@ -535,7 +543,7 @@
       paintT -= dt; if (paintT < 0) { paintT = 0.2; paintGround(); }
       wmat.color.copy(col(waterC)); fmat.color.copy(col(mix(waterC, [20, 46, 60], 0.3)));
       wmat.opacity = 0.46 + 0.46 * clamp(c.turb + c.pulse + c.A * 0.8, 0, 1); fmat.opacity = 0.42 + 0.4 * clamp(c.turb + c.pulse + c.A * 0.8, 0, 1);
-      dam.visible = c.dam > 0.5 && !v.lake;
+      dam.visible = c.dam > 0.5 && !v.lake; dam2.visible = blast && blast.small ? blast.t < 1.2 : !!v.dam2;
       leafM.color.copy(col(leafC)); leafM2.color.copy(col(mix(leafC, [60, 120, 70], 0.25))); firM.color.copy(col(mix([50, 96, 74], [226, 232, 232], snowK * 0.4))); reedM.color.copy(col(mix([96, 146, 70], [176, 160, 96], bareK))); willowM.color.copy(col(mix(mix([124, 154, 92], leafC, 0.35), [150, 130, 100], bareK * 0.5)));
       sun.intensity = 0.85 - snowK * 0.2; hemi.intensity = 0.72 + snowK * 0.1;
 
@@ -621,7 +629,7 @@
       requestAnimationFrame(frame);
     }
     window.addEventListener('resize', resize); resize(); requestAnimationFrame(frame);
-    return { is3d: true, setStill: function (on) { still = !!on; if (still) endBlast(); }, set: set, event: event, poke: poke, resize: resize, camera: camera, dragged: function () { var d = wasDrag; wasDrag = false; return d; }, stop: function () { running = false; },
+    return { is3d: true, blastAge: function () { return blast ? blast.t : null; }, clear: function () { endBlast(); seen = ''; }, setStill: function (on) { still = !!on; if (still) endBlast(); }, set: set, event: event, poke: poke, resize: resize, camera: camera, dragged: function () { var d = wasDrag; wasDrag = false; return d; }, stop: function () { running = false; },
       _debug: function () { return { fish: fish.length, trees: trees.filter(function (x) { return x.g > 0.5; }).length, osprey: osprey.mode, t: t, blast: blast ? blast.t : null, chunks: chunks.length, th: cs.th, ph: cs.ph }; } };
   }
   window.SimRiverScene3D = { create: create, ok: function () { try { var cv = document.createElement('canvas'); return !!(T && (cv.getContext('webgl2') || cv.getContext('webgl'))); } catch (e) { return false; } } };

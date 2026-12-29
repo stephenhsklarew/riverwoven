@@ -526,3 +526,9 @@ body.still #timebar button { animation: none !important; } .nudging.still #timeb
 @media (max-height: 520px) { #nudge { justify-items: start; } #nudge > div { max-width: 42vw; flex-wrap: wrap; } }
 /* the crew has the stage: nothing covers their picture or its buttons */
 .fieldwork #sheet { visibility: hidden; }
+
+/* a dam coming out */
+#blastcard { position: absolute; z-index: 3; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; max-width: calc(100% - 20px); padding: 6px 6px 6px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 18px rgba(11,20,16,.35); } #blastcard[hidden] { display: none; }
+#blastcard small { color: var(--soft); font-size: 14px; } #blastcard button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--teal); border-radius: 8px; background: var(--teal); color: #fff; font-weight: 600; } #blastcard button.alt { background: var(--panel); color: var(--deep); }
+.blasting #toasts { bottom: 76px; } .pick .btns small { display: block; font-size: 14px; font-weight: 400; }
+@media (max-width: 899px) { #blastcard { bottom: 62px; } .blasting #toasts { bottom: 170px; } }
